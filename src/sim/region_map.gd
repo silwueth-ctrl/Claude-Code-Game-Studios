@@ -26,6 +26,7 @@ var mines: Dictionary = {}           ## Vector2i parcel -> SimMine
 var roads: Dictionary = {}           ## Vector3i segment -> true
 var rails: Dictionary = {}           ## Vector3i segment -> true (railway, Phase 2; own network like roads, may share a border with a road)
 var power_lines: Dictionary = {}     ## Vector3i segment -> true (own network, may share a border with a road)
+var hubs: Dictionary = {}            ## Vector2i parcel -> SimHub (Umladestellen)
 var plants: Dictionary = {}          ## Vector2i parcel -> {"type", "name"} (power plants)
 
 
@@ -170,7 +171,7 @@ func buy_error(p: Vector2i) -> String:
 func sell_error(p: Vector2i) -> String:
 	if not owned.has(p):
 		return "Gehört dir nicht"
-	if sites.has(p) or mines.has(p) or plants.has(p):
+	if sites.has(p) or mines.has(p) or plants.has(p) or hubs.has(p):
 		return "Erst abreissen, was darauf steht"
 	return ""
 
@@ -192,7 +193,7 @@ func site_error(p: Vector2i, span: int) -> String:
 			return "Ausserhalb der Karte"
 		if not owned.has(q):
 			return "Erst das Land kaufen" if span == 1 else "Braucht %d×%d eigene Parzellen" % [span, span]
-		if sites.has(q) or mines.has(q) or plants.has(q):
+		if sites.has(q) or mines.has(q) or plants.has(q) or hubs.has(q):
 			return "Hier steht schon etwas"
 	return ""
 
@@ -203,7 +204,7 @@ func mine_error(p: Vector2i) -> String:
 		return "Hier gibt es kein Vorkommen"
 	if not owned.has(p):
 		return "Erst das Land kaufen"
-	if sites.has(p) or mines.has(p) or plants.has(p):
+	if sites.has(p) or mines.has(p) or plants.has(p) or hubs.has(p):
 		return "Hier steht schon etwas"
 	return ""
 
@@ -214,9 +215,14 @@ func plant_error(p: Vector2i) -> String:
 		return "Ausserhalb der Karte"
 	if not owned.has(p):
 		return "Erst das Land kaufen"
-	if sites.has(p) or mines.has(p) or plants.has(p):
+	if sites.has(p) or mines.has(p) or plants.has(p) or hubs.has(p):
 		return "Hier steht schon etwas"
 	return ""
+
+
+## Why a Umladestelle cannot go on parcel [param p], or "".
+func hub_error(p: Vector2i) -> String:
+	return plant_error(p)
 
 
 ## Why a power line cannot go on segment [param seg], or "".

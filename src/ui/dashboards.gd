@@ -574,7 +574,7 @@ func _on_site_meta(meta: Variant) -> void:
 
 
 func _page_assets() -> void:
-	var names := {"land": "Land", "hallen": "Fabrikhallen", "anlagen": "Maschinen und Einbauten", "foerderanlagen": "Förderanlagen", "lkw": "Lkw", "strassen": "Strassen", "gleise": "Gleise", "zuege": "Züge", "strom": "Stromnetz und Kraftwerke"}
+	var names := {"land": "Land", "hallen": "Fabrikhallen", "anlagen": "Maschinen und Einbauten", "foerderanlagen": "Förderanlagen", "umladestellen": "Umladestellen", "lkw": "Lkw", "strassen": "Strassen", "gleise": "Gleise", "zuege": "Züge", "strom": "Stromnetz und Kraftwerke"}
 	_kpis([
 		["Gesamtvermögen", func() -> Array: return [WorldSim.format_money(world.net_worth()), UiTheme.TEXT]],
 		["davon Geld", func() -> Array: return _money(world.money)],
