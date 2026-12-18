@@ -39,7 +39,13 @@ static func capture(world: WorldSim) -> Dictionary:
 		var roads := []
 		for seg: Vector3i in world.region.roads:
 			roads.append([seg.x, seg.y, seg.z])
-		out["region"] = {"owned": owned, "sites": sites, "mines": mines, "roads": roads, "economy": world.economy.to_dict(),
+		var lines := []
+		for seg: Vector3i in world.region.power_lines:
+			lines.append([seg.x, seg.y, seg.z])
+		var plants := []
+		for q: Vector2i in world.region.plants:
+			plants.append([q.x, q.y, String(world.region.plants[q]["type"]), String(world.region.plants[q]["name"])])
+		out["region"] = {"owned": owned, "sites": sites, "mines": mines, "roads": roads, "power_lines": lines, "plants": plants, "economy": world.economy.to_dict(),
 			"routes": world.fleet.to_list(), "city": world.city.to_dict() if world.city else {}}
 	for p: FactoryPlot in world.plots:
 		var e := {
@@ -83,6 +89,11 @@ static func apply(world: WorldSim, data: Dictionary) -> String:
 			world.region.sites[Vector2i(int(q[0]), int(q[1]))] = int(q[2])
 		for q: Array in rd.get("roads", []):
 			world.region.roads[Vector3i(int(q[0]), int(q[1]), int(q[2]))] = true
+		for q: Array in rd.get("power_lines", []):
+			world.region.power_lines[Vector3i(int(q[0]), int(q[1]), int(q[2]))] = true
+		for q: Array in rd.get("plants", []):
+			if not world.grid.plant_def(String(q[2])).is_empty():
+				world.restore_plant(Vector2i(int(q[0]), int(q[1])), String(q[2]), String(q[3]))
 	world.time = float(data.get("time", 0.0))
 	if data.has("region"):
 		for q: Array in data["region"].get("mines", []):

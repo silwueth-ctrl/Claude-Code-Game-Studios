@@ -41,15 +41,20 @@ func sample(w: WorldSim) -> void:
 	var t := w.time
 	st.record("g:geld", w.money, t)
 	if w.economy != null:
-		var inc := w.economy.per_minute("stadt", t) + w.economy.per_minute("haendler", t)
+		var inc := w.economy.per_minute("stadt", t) + w.economy.per_minute("haendler", t) + w.economy.per_minute("strom_verkauf", t)
 		var out := 0.0
-		for c: String in ["lohn", "unterhalt", "zinsen"]:
+		for c: String in ["lohn", "unterhalt", "zinsen", "strom"]:
 			out -= w.economy.per_minute(c, t)
 		st.record("g:einnahmen", inc, t)
 		st.record("g:ausgaben", out, t)
 		st.record("g:cashflow", inc - out, t)
 		st.record("g:vermoegen", w.net_worth(), t)
 		st.record("g:schulden", maxf(0.0, -w.money), t)
+		if w.grid != null:
+			st.record("g:strom_bedarf", w.grid.demand_kw, t)
+			st.record("g:strom_kraftwerke", w.grid.supply_kw, t)
+			st.record("g:strom_zukauf", w.grid.import_kw, t)
+			st.record("g:strom_verkauf", w.grid.export_kw, t)
 	var per_product := {}
 	for p: FactoryPlot in w.plots:
 		_sample_plot(w, p, per_product)

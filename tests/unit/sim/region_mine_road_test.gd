@@ -32,7 +32,7 @@ func test_mine_needs_deposit_and_own_land() -> void:
 	w.buy_parcel(ORE)
 	var before := w.money
 	check(w.build_mine(ORE).is_empty(), "Förderanlage bauen")
-	check_near(before - w.money, 15000.0, 0.1, "Preis der Förderanlage")
+	check_near(before - w.money, float(w.economy._region_cfg["mine"]["cost"]), 0.1, "Preis der Förderanlage")
 	var err: Array[String] = []
 	check(w.build_factory(ORE, "mittel", err) == null, "keine Fabrik auf der Förderanlage")
 	check(not w.sell_parcel(ORE).is_empty(), "bebautes Land nicht verkaufen")
@@ -68,11 +68,13 @@ func test_mine_has_running_costs_and_refund() -> void:
 	w.buy_parcel(ORE)
 	w.build_mine(ORE)
 	var rc := w.running_costs()
-	check_near(float(rc["lohn"]), 6 * 4.0, 0.01, "6 Arbeiter × 4 $/min")
-	check_near(float(rc["unterhalt"]), 15.0, 0.01, "Unterhalt der Förderanlage")
+	var mine_cfg: Dictionary = w.economy._region_cfg["mine"]
+	var wage := float(w.economy.cfg["wage_per_worker_min"])
+	check_near(float(rc["lohn"]), float(mine_cfg["workers"]) * wage, 0.01, "Arbeiter × Lohn pro Minute")
+	check_near(float(rc["unterhalt"]), float(mine_cfg["upkeep_per_min"]), 0.01, "Unterhalt der Förderanlage")
 	var before := w.money
 	check(w.remove_mine(ORE).is_empty(), "abreissen")
-	check_near(w.money - before, 15000.0, 0.1, "voller Preis zurück")
+	check_near(w.money - before, float(mine_cfg["cost"]), 0.1, "voller Preis zurück")
 
 
 func test_roads_run_on_parcel_borders_and_cost_per_segment() -> void:

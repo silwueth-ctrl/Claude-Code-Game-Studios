@@ -10,6 +10,7 @@ signal sell_requested(parcel: Vector2i)
 signal enter_requested(plot_id: int)
 signal remove_requested(plot_id: int)
 signal mine_remove_requested(parcel: Vector2i)
+signal plant_remove_requested(parcel: Vector2i)
 signal finance_closed
 signal route_from_chosen(ep: Dictionary)    ## start planning a truck route here
 signal route_to_chosen(ep: Dictionary)      ## finish it with this target
@@ -117,6 +118,12 @@ func _fill_tools() -> void:
 	_add_tool("mine", "Förderanlage  ·  %s" % WorldSim.format_money(float(w.region.cfg.get("mine", {}).get("cost", 15000.0))))
 	_add_tool("road", "Strasse ziehen  ·  %s / Abschnitt" % WorldSim.format_money(w.road_cost()))
 	_add_tool("road_remove", "Strasse abreissen")
+	_section(_tools_box, "Strom")
+	_add_tool("power", "Stromleitung ziehen  ·  %s / Abschnitt" % WorldSim.format_money(w.grid.line_cost()))
+	_add_tool("power_remove", "Stromleitung abreissen")
+	for pt: String in w.grid.plant_types():
+		var pd := w.grid.plant_def(pt)
+		_add_tool("plant:" + pt, "%s %d kW  ·  %s" % [String(pd.get("name", pt)), int(pd.get("kw", 0)), WorldSim.format_money(float(pd.get("cost", 0.0)))])
 	_routes_btn = _button("Lkw-Routen", true)
 	_routes_btn.toggled.connect(func(on: bool) -> void:
 		_routes_panel.visible = on
@@ -135,7 +142,7 @@ func _fill_tools() -> void:
 			var layout: Dictionary = w.blueprints.get_layout(n)
 			var cost := Blueprint.cost(w.reg, layout) + w.economy.hall_cost(String(layout.get("size_id", "")))
 			_add_tool("bp:" + n, "%s  ·  %s" % [n, WorldSim.format_money(cost)])
-	var hint := _label("Klick wählt eine Parzelle. Doppelklick auf eine Fabrik geht hinein. Strassen zieht man von Ecke zu Ecke entlang der Parzellengrenzen. Rechtsklick bricht ab.", true, 12)
+	var hint := _label("Klick wählt eine Parzelle. Doppelklick auf eine Fabrik geht hinein. Strassen und Stromleitungen zieht man von Ecke zu Ecke entlang der Parzellengrenzen. Fabriken brauchen eine Stromleitung bis zum Umspannwerk oder zu einem Kraftwerk. Rechtsklick bricht ab.", true, 12)
 	hint.custom_minimum_size.x = 226
 	_tools_box.add_child(hint)
 	_bp_sig = str(names)
@@ -149,12 +156,13 @@ func _add_tool(tool: String, text: String) -> void:
 
 
 const OVERLAY_HELP := {
-	"fluss": "Lkw-Routen: Breite = Paletten pro min, grau = nichts unterwegs",
+	"fluss": "Lkw-Routen mit Pfeilen in Fahrtrichtung: Breite = Paletten pro min, grau = nichts unterwegs",
 	"probleme": "Rot Stopp/Engpass · gelb Warnung",
 	"besitz": "Türkis = deins · frei: grün billig … rot teuer",
 	"finanzen": "Gewinn pro min je Standort: grün plus · rot minus",
 	"produktion": "Was jeder Standort pro min liefert",
 	"nachfrage": "Rund um die Stadt: je röter, desto mehr Bedarf offen",
+	"strom": "Fabriken: grün voller Strom · gelb gedrosselt · rot kein Anschluss; Leitungen gelb",
 }
 var _overlay_panel: PanelContainer
 var overview_box: HBoxContainer   ## Standorte, Statistik, Ketten (added by the dashboards)
@@ -305,7 +313,7 @@ func refresh() -> void:
 	for k: String in _tool_btns:
 		var b: Button = _tool_btns[k]
 		b.set_pressed_no_signal(k == tool)
-		if k in ["buy", "mine", "road"] or k.begins_with("factory:") or k.begins_with("bp:"):
+		if k in ["buy", "mine", "road", "power"] or k.begins_with("factory:") or k.begins_with("bp:") or k.begins_with("plant:"):
 			b.disabled = w.money < 0.0 and not (w.freebuild or w.infinite_money)
 	if _routes_btn:
 		_routes_btn.text = "Lkw-Routen  ·  %d Routen, %d Lkw" % [w.fleet.routes.size(), w.fleet.truck_count()]
@@ -322,7 +330,7 @@ func _refresh_info() -> void:
 	var p: Vector2i = game.map_selection
 	var plot: FactoryPlot = w.plot_by_id(int(w.region.sites[p])) if w.region.sites.has(p) else null
 	var mine: SimMine = w.region.mines.get(p)
-	var sig := "%s|%s|%s|%s|%d|%d|%d|%s|%d|%d|%d" % [p, w.region.owned.has(p), plot.edit_mode if plot else "-", plot.floors.size() if plot else 0, int(w.money) / 500, w.region.roads.size(), int(mine.stock) if mine else -1, game.route_from, game.map_truck, game.route_pick_plot, int(w.time)]
+	var sig := "%s|%s|%s|%s|%d|%d|%d|%d|%s|%d|%s|%d|%d|%d" % [p, w.region.owned.has(p), plot.edit_mode if plot else "-", plot.floors.size() if plot else 0, int(w.money) / 500, w.region.roads.size(), w.region.power_lines.size(), w.region.plants.size(), w.region.plants.get(p, {}).get("name", ""), int(mine.stock) if mine else -1, game.route_from, game.map_truck, game.route_pick_plot, int(w.time)]
 	_tabs.set_context(_map_context(), w)
 	_tabs.refresh_pages()
 	sig += "|%d|%d" % [w.fleet.routes.size(), w.fleet.truck_count()]
@@ -397,6 +405,8 @@ func _refresh_info() -> void:
 		rmm.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		rmm.pressed.connect(func() -> void: mine_remove_requested.emit(p))
 		_info_box.add_child(rmm)
+	elif w.region.plants.has(p):
+		_plant_info(p)
 	elif plot:
 		_info_box.add_child(HSeparator.new())
 		_name_row(plot.name, "f%d" % plot.id)
@@ -409,7 +419,7 @@ func _refresh_info() -> void:
 		for f: FactorySim in plot.floors:
 			machines += f.machines.size()
 		var top := w.region.site_parcel(plot.id)
-		pt.text = "Zustand  %s\nMaschinen  %d  ·  Arbeiter  %d\nLöhne  %s/min\nUnterhalt  %s/min\n%s" % [state, machines, w.economy.plot_workers(plot), WorldSim.format_money(w.economy.plot_wages(plot)), WorldSim.format_money(w.economy.plot_upkeep(plot)), _road_text(top, w.economy.hall_span(plot.size_id))]
+		pt.text = "Zustand  %s\nMaschinen  %d  ·  Arbeiter  %d\nLöhne  %s/min\nUnterhalt  %s/min\n%s\n%s" % [state, machines, w.economy.plot_workers(plot), WorldSim.format_money(w.economy.plot_wages(plot)), WorldSim.format_money(w.economy.plot_upkeep(plot)), _road_text(top, w.economy.hall_span(plot.size_id)), power_text(w, plot)]
 		_info_box.add_child(pt)
 		_dock_choice(plot, false)
 		var enter := _button("Fabrik betreten")
@@ -699,11 +709,58 @@ func _road_text(p: Vector2i, span: int) -> String:
 	return "Strasse  [color=#%s]fehlt, Lkw kommen nicht hin[/color]" % UiTheme.WAIT.to_html(false)
 
 
+## Power state of [param plot] as one BBCode line.
+static func power_text(w: WorldSim, plot: FactoryPlot) -> String:
+	if w.grid == null:
+		return ""
+	var kw := w.plot_power_kw(plot)
+	var nid := w.grid.net_of_plot(plot.id)
+	if nid < 0:
+		return "Strom  [color=#%s]kein Anschluss, Maschinen stehen still[/color]" % UiTheme.BAD.to_html(false)
+	var f := w.grid.factor_of(plot.id)
+	var n: Dictionary = w.grid.nets.get(nid, {})
+	var src := "Umspannwerk" if bool(n.get("feed", false)) else "nur Kraftwerk"
+	if f < 0.999:
+		return "Strom  [color=#%s]gedrosselt auf %d %%[/color] (%s)  ·  %d kW" % [UiTheme.WAIT.to_html(false), roundi(f * 100.0), src, roundi(kw.y)]
+	return "Strom  [color=#%s]angeschlossen[/color] (%s)  ·  %d / %d kW" % [UiTheme.OK.to_html(false), src, roundi(kw.y), roundi(kw.x)]
+
+
+## Info for the power plant on parcel [param p].
+func _plant_info(p: Vector2i) -> void:
+	var w: WorldSim = game.world
+	var pl: Dictionary = w.region.plants[p]
+	var pd := w.grid.plant_def(String(pl["type"]))
+	_info_box.add_child(HSeparator.new())
+	_name_row(String(pl["name"]), "kw:%d_%d" % [p.x, p.y])
+	var nid := int(w.grid.plant_net.get(p, -1))
+	var t := RichTextLabel.new()
+	t.bbcode_enabled = true
+	t.fit_content = true
+	t.scroll_active = false
+	t.custom_minimum_size.x = 276
+	var txt := "Leistung  %d kW\nUnterhalt  %s/min\n" % [int(pd.get("kw", 0)), WorldSim.format_money(float(pd.get("upkeep_per_min", 0.0)))]
+	if nid < 0:
+		txt += "Netz  [color=#%s]keine Leitung, Strom geht verloren[/color]" % UiTheme.WAIT.to_html(false)
+	else:
+		var n: Dictionary = w.grid.nets.get(nid, {})
+		txt += "Netz  Bedarf %d kW, Leistung %d kW\n" % [roundi(float(n.get("demand", 0.0))), roundi(float(n.get("supply", 0.0)))]
+		if bool(n.get("feed", false)):
+			txt += "Am Umspannwerk  [color=#%s]Überschuss %d kW wird verkauft[/color]" % [UiTheme.OK.to_html(false), roundi(float(n.get("export", 0.0)))]
+		else:
+			txt += "Kein Umspannwerk im Netz: Überschuss geht verloren"
+	t.text = txt
+	_info_box.add_child(t)
+	var rm := _button("%s abreissen  ·  +%s" % [String(pd.get("name", "Kraftwerk")), WorldSim.format_money(float(pd.get("cost", 0.0)))])
+	rm.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rm.pressed.connect(func() -> void: plant_remove_requested.emit(p))
+	_info_box.add_child(rm)
+
+
 ## Short region summary under the parcel info.
 func _summary() -> void:
 	var w: WorldSim = game.world
 	_info_box.add_child(HSeparator.new())
-	var s := _label("Land %d Parzellen  ·  Fabriken %d  ·  Förderanlagen %d  ·  Strasse %d Abschnitte" % [w.region.owned.size(), w.plots.size(), w.region.mines.size(), w.region.roads.size()], true, 12)
+	var s := _label("Land %d Parzellen  ·  Fabriken %d  ·  Förderanlagen %d  ·  Strasse %d Abschnitte  ·  Stromleitung %d Abschnitte  ·  Strom: Bedarf %d kW, Kraftwerke %d kW, Zukauf %d kW" % [w.region.owned.size(), w.plots.size(), w.region.mines.size(), w.region.roads.size(), w.region.power_lines.size(), roundi(w.grid.demand_kw), roundi(w.grid.supply_kw), roundi(w.grid.import_kw)], true, 12)
 	_info_box.add_child(s)
 
 
@@ -757,7 +814,7 @@ func _refresh_finance() -> void:
 	grid.add_child(_money_cell(sum_all))
 	_finance_box.add_child(grid)
 	var rc: Dictionary = w.running_costs()
-	_finance_box.add_child(_label("Laufende Kosten jetzt: Löhne %s, Unterhalt %s, Zinsen %s pro Minute. Fabriken im Edit-Modus kosten nichts." % [WorldSim.format_money(float(rc["lohn"])), WorldSim.format_money(float(rc["unterhalt"])), WorldSim.format_money(float(rc["zinsen"]))], true, 12))
+	_finance_box.add_child(_label("Laufende Kosten jetzt: Löhne %s, Unterhalt %s, Stromzukauf %s, Zinsen %s pro Minute. Fabriken im Edit-Modus kosten nichts." % [WorldSim.format_money(float(rc["lohn"])), WorldSim.format_money(float(rc["unterhalt"])), WorldSim.format_money(float(rc["strom"])), WorldSim.format_money(float(rc["zinsen"]))], true, 12))
 
 
 func _money_cell(v: float) -> Label:

@@ -9,9 +9,11 @@ extends RefCounted
 const CATEGORIES := {
 	"stadt": "Verkauf Stadt",
 	"haendler": "Verkauf Händler",
+	"strom_verkauf": "Verkauf Strom",
 	"lohn": "Löhne",
 	"unterhalt": "Unterhalt",
 	"zinsen": "Schuldzinsen",
+	"strom": "Stromzukauf",
 	"bau": "Bauen",
 	"land": "Landkauf",
 }

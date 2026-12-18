@@ -386,7 +386,7 @@ func _page_overview() -> void:
 			["Gesamtvermögen", func() -> Array: return [WorldSim.format_money(world.net_worth()), UiTheme.TEXT]],
 			["Geld", func() -> Array: return _money(world.money)],
 			["Cashflow pro min", func() -> Array:
-				var c := _per_min("stadt") + _per_min("haendler") + _per_min("lohn") + _per_min("unterhalt") + _per_min("zinsen")
+				var c := _per_min("stadt") + _per_min("haendler") + _per_min("strom_verkauf") + _per_min("lohn") + _per_min("unterhalt") + _per_min("zinsen") + _per_min("strom")
 				return _money(c)],
 			["Schulden", func() -> Array: return [WorldSim.format_money(maxf(0.0, -world.money)), UiTheme.BAD if world.money < 0.0 else UiTheme.TEXT_DIM]],
 		])
@@ -398,13 +398,14 @@ func _page_overview() -> void:
 			var segs: Array[Dictionary] = [
 				{"label": "Verkauf Stadt", "value": maxf(0.0, float(t.get("stadt", 0.0))), "color": UiTheme.OK, "meta": "Stadt"},
 				{"label": "Verkauf Händler", "value": maxf(0.0, float(t.get("haendler", 0.0))), "color": UiTheme.TEAL, "meta": "Handel"},
+				{"label": "Verkauf Strom", "value": maxf(0.0, float(t.get("strom_verkauf", 0.0))), "color": UiTheme.WAIT, "meta": "Handel"},
 			]
-			return [segs, WorldSim.format_money(float(t.get("stadt", 0.0)) + float(t.get("haendler", 0.0)))],
+			return [segs, WorldSim.format_money(float(t.get("stadt", 0.0)) + float(t.get("haendler", 0.0)) + float(t.get("strom_verkauf", 0.0)))],
 			func(meta: Variant) -> void: open_tab(String(meta)), h)
 		_donut("Ausgaben nach Art (gesamt)", func() -> Array:
 			var t: Dictionary = world.economy.totals
 			var segs: Array[Dictionary] = []
-			var spec := [["lohn", "Löhne", UiTheme.WAIT, "Produktion"], ["unterhalt", "Unterhalt", UiTheme.ACCENT_HOVER, "Produktion"], ["zinsen", "Schuldzinsen", UiTheme.BAD, "Kredite"], ["bau", "Bauen", UiTheme.GREY, "Vermögen"], ["land", "Landkauf", UiTheme.MAGENTA, "Vermögen"]]
+			var spec := [["lohn", "Löhne", UiTheme.WAIT, "Produktion"], ["unterhalt", "Unterhalt", UiTheme.ACCENT_HOVER, "Produktion"], ["zinsen", "Schuldzinsen", UiTheme.BAD, "Kredite"], ["strom", "Stromzukauf", UiTheme.TEAL, "Handel"], ["bau", "Bauen", UiTheme.GREY, "Vermögen"], ["land", "Landkauf", UiTheme.MAGENTA, "Vermögen"]]
 			var sum := 0.0
 			for s: Array in spec:
 				var v := maxf(0.0, -float(t.get(s[0], 0.0)))
@@ -569,7 +570,7 @@ func _on_site_meta(meta: Variant) -> void:
 
 
 func _page_assets() -> void:
-	var names := {"land": "Land", "hallen": "Fabrikhallen", "anlagen": "Maschinen und Einbauten", "foerderanlagen": "Förderanlagen", "lkw": "Lkw", "strassen": "Strassen"}
+	var names := {"land": "Land", "hallen": "Fabrikhallen", "anlagen": "Maschinen und Einbauten", "foerderanlagen": "Förderanlagen", "lkw": "Lkw", "strassen": "Strassen", "strom": "Stromnetz und Kraftwerke"}
 	_kpis([
 		["Gesamtvermögen", func() -> Array: return [WorldSim.format_money(world.net_worth()), UiTheme.TEXT]],
 		["davon Geld", func() -> Array: return _money(world.money)],
@@ -616,6 +617,14 @@ func _page_trade() -> void:
 	])
 	if world.is_region():
 		_chart("Einnahmen pro min", "money", [["g:einnahmen", "Stadt + Händler"]])
+	if world.grid != null:
+		_kpis([
+			["Strombedarf", func() -> Array: return ["%d kW" % roundi(world.grid.demand_kw), UiTheme.TEXT]],
+			["Kraftwerke", func() -> Array: return ["%d kW" % roundi(world.grid.supply_kw), UiTheme.TEXT]],
+			["Zukauf", func() -> Array: return [WorldSim.format_money(world.grid.import_cost_per_min(world.grid.import_kw)) + "/min", UiTheme.BAD if world.grid.import_kw > 0.0 else UiTheme.TEXT_DIM]],
+			["Verkauf", func() -> Array: return [WorldSim.format_money(world.grid.export_income_per_min(world.grid.export_kw)) + "/min", UiTheme.OK if world.grid.export_kw > 0.0 else UiTheme.TEXT_DIM]],
+		])
+		_chart("Energiehandel: Strom in kW (Zukauf %s/kWh, Verkauf %s/kWh)" % [WorldSim.format_money(world.grid.import_price_kwh()), WorldSim.format_money(world.grid.export_price_kwh())], " kW", [["g:strom_bedarf", "Bedarf", UiTheme.TEXT], ["g:strom_kraftwerke", "Kraftwerke", UiTheme.OK], ["g:strom_zukauf", "Zukauf", UiTheme.BAD], ["g:strom_verkauf", "Verkauf", UiTheme.WAIT]], 130.0)
 	_heading("Preise (fest) für alles, was gerade hergestellt wird oder die Stadt braucht")
 	var grid := GridContainer.new()
 	grid.columns = 3
@@ -643,7 +652,7 @@ func _page_trade() -> void:
 		var cl := _label(cp, false, 13)
 		cl.add_theme_font_override("font", UiTheme.mono())
 		grid.add_child(cl)
-	_note("Energiehandel (Strom zukaufen und verkaufen) kommt mit dem Stromnetz.")
+
 
 
 func _page_transport() -> void:

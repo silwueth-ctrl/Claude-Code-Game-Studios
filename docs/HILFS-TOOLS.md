@@ -54,8 +54,11 @@ zum Produkt rechts. Jede Kachel: Maschine, Ist-Menge pro min, Menge je 1 Endprod
 wo es gemacht wird; Farbe grün/gelb/rot/grau. Klick springt hin.
 
 ## Karten-Overlays
-Unten links auf der Karte, kombinierbar: Ressourcenfluss, Probleme, Landbesitz,
-Finanzen, Produktion, Nachfrage.
+Unten links auf der Karte, kombinierbar: Ressourcenfluss (Lkw-Routen mit Pfeilen in
+Fahrtrichtung, Routen auf derselben Strasse nebeneinander), Probleme, Landbesitz,
+Finanzen, Produktion, Nachfrage, Strom (Fabriken grün/gelb/rot nach Stromversorgung,
+Leitungen gelb). Beschriftungen verschiedener Overlays sitzen ober- bzw. unterhalb
+des Standorts, damit sie sich nicht verdecken.
 
 ## Technik
 - `StatsHistory` (`src/sim/stats_history.gd`): Zeitreihen in drei Auflösungen

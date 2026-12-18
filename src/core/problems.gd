@@ -22,8 +22,9 @@ const KINDS := {
 	"konto": "Konto im Minus",
 	"transport": "Transport",
 	"stadt": "Stadt unversorgt",
+	"strom": "Strom fehlt",
 }
-const SEVERITY := {"stopp": 3, "lager_voll": 3, "engpass": 2, "warnung": 1, "konto": 3, "transport": 2, "stadt": 2}
+const SEVERITY := {"stopp": 3, "lager_voll": 3, "engpass": 2, "warnung": 1, "konto": 3, "transport": 2, "stadt": 2, "strom": 3}
 
 ## History: {"key", "kind", "sev", "text", "plot_id" (or -1), "start": game s, "end": game s or -1}
 var log: Array[Dictionary] = []
@@ -127,6 +128,16 @@ func _scan_region(world: WorldSim, out: Array[Dictionary]) -> void:
 		for t: Dictionary in r["trucks"]:
 			if String(t["state"]) == "keine_strasse":
 				out.append({"key": "truck|%d" % int(t["id"]), "kind": "transport", "sev": SEVERITY["transport"], "text": "Lkw %d: keine Strassenverbindung (%s)" % [int(t["id"]), world.fleet.route_name(r)], "truck": int(t["id"])})
+	if world.grid != null:
+		for p: FactoryPlot in world.plots:
+			if p.edit_mode or world.plot_power_kw(p).x <= 0.0:
+				continue
+			var f := world.grid.factor_of(p.id)
+			var at := world.region.site_parcel(p.id)
+			if world.grid.net_of_plot(p.id) < 0:
+				out.append({"key": "strom|%d" % p.id, "kind": "strom", "sev": 3, "text": "%s: kein Stromanschluss, Maschinen stehen still" % p.name, "plot_id": p.id, "parcel": at})
+			elif f < 0.999:
+				out.append({"key": "strom|%d" % p.id, "kind": "strom", "sev": 2, "text": "%s: zu wenig Strom, läuft mit %d %%" % [p.name, roundi(f * 100.0)], "plot_id": p.id, "parcel": at})
 	if world.city != null:
 		for prod: String in world.city.needs:
 			if world.city.sold.has(prod) and world.stats.has("stadt:" + prod) and world.stats.average("stadt:" + prod, 300.0, world.time) <= 0.0:

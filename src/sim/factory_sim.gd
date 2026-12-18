@@ -14,6 +14,7 @@ signal layout_changed
 var reg: DataRegistry
 var size: Vector2i
 var time := 0.0
+var power_factor := 1.0         ## share of the power this floor gets (Phase 1 grid; 1 in the test area)
 var belts: Dictionary = {}      ## Vector2i -> SimBelt
 var crossings: Dictionary = {}  ## Vector2i -> Array of 4 SimBelt lanes, one per direction
 var machines: Dictionary = {}   ## int -> SimMachine
@@ -548,7 +549,7 @@ func step(dt: float) -> void:
 	for m: SimMachine in machines.values():
 		if not m.liquid.is_empty():
 			m.pull_liquids(time)
-		m.step(dt, time)
+		m.step(dt * power_factor, time)
 		if not m.liquid.is_empty():
 			m.push_liquids(time)
 		var tries := m.output_belts.size()

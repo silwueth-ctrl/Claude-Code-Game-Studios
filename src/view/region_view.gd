@@ -25,6 +25,12 @@ var _truck_root: Node3D
 var _route_lines: MeshInstance3D
 var _route_sig := ""
 var selected_truck := -1          ## truck id highlighted (or -1)
+var _power: Node3D                ## power lines, pylons, feed point, plants
+var _rotors: Array[Node3D] = []   ## wind turbine rotors (turn in _process)
+
+## Power lines run this far beside the parcel border, so they don't sit on a road.
+const LINE_OFFSET := 5.5
+const PYLON_H := 13.0
 
 
 func setup(w: WorldSim) -> void:
@@ -44,6 +50,8 @@ func setup(w: WorldSim) -> void:
 	add_child(_road_preview)
 	_sites = Node3D.new()
 	add_child(_sites)
+	_power = Node3D.new()
+	add_child(_power)
 	_truck_root = Node3D.new()
 	add_child(_truck_root)
 	_route_lines = MeshInstance3D.new()
@@ -63,7 +71,7 @@ func parcel_m() -> float:
 
 ## Rebuilds what depends on ownership and sites (owned frames, forest).
 func refresh() -> void:
-	var sig := "%s|%s|%s|%s" % [region.owned.keys(), region.sites.keys(), region.mines.keys(), region.roads.size()]
+	var sig := "%s|%s|%s|%s|%s|%s" % [region.owned.keys(), region.sites.keys(), region.mines.keys(), region.roads.size(), region.power_lines.keys(), region.plants.keys()]
 	if sig == _sig:
 		return
 	_sig = sig
@@ -71,10 +79,13 @@ func refresh() -> void:
 	_build_forest()
 	_build_roads()
 	_build_sites()
+	_build_power()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_update_trucks()
+	for r in _rotors:
+		r.rotate_object_local(Vector3.FORWARD, delta * 1.6)
 	for p: Vector2i in _piles:
 		var m: SimMine = region.mines.get(p)
 		if m != null:
@@ -199,13 +210,15 @@ func node_pos(n: Vector2i) -> Vector3:
 	return Vector3(n.x * parcel_m(), GROUND_Y, n.y * parcel_m())
 
 
-## Preview of a road from corner [param a] to [param b] (green or red).
-func show_road_preview(a: Vector2i, b: Vector2i, ok: bool) -> void:
+## Preview of a road (or, with [param power], a power line) from corner
+## [param a] to [param b] (green or red).
+func show_road_preview(a: Vector2i, b: Vector2i, ok: bool, power: bool = false) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var w := float(region.cfg.get("road", {}).get("width_m", 7.0))
-	var pa := node_pos(a)
-	var pb := node_pos(b)
+	var w := 2.5 if power else float(region.cfg.get("road", {}).get("width_m", 7.0))
+	var off := Vector3(LINE_OFFSET, 0, LINE_OFFSET) if power else Vector3.ZERO
+	var pa := node_pos(a) + off
+	var pb := node_pos(b) + off
 	var r := Rect2(Vector2(minf(pa.x, pb.x), minf(pa.z, pb.z)) - Vector2(w, w) * 0.5, Vector2(absf(pb.x - pa.x), absf(pb.z - pa.z)) + Vector2(w, w))
 	_rect(st, r)
 	_road_preview.mesh = st.commit()
@@ -255,6 +268,191 @@ func _build_roads() -> void:
 	_roads.position.y = GROUND_Y + 0.1
 	_roads.set_surface_override_material(0, VisualFactory.material(Color("#3b3e42")))
 	_roads.set_surface_override_material(1, VisualFactory.material(Color("#d9d6cc")))
+
+
+## Pylon base position of corner node [param n] (beside the border).
+func pylon_pos(n: Vector2i) -> Vector3:
+	return node_pos(n) + Vector3(LINE_OFFSET, 0, LINE_OFFSET)
+
+
+## Power lines (pylons + cables), the feed point and the power plants.
+func _build_power() -> void:
+	for c in _power.get_children():
+		c.queue_free()
+	_rotors.clear()
+	var grid := world.grid
+	if grid == null:
+		return
+	var steel := VisualFactory.material(Color("#9aa3ab"))
+	var cable := VisualFactory.material(Color("#2b2f33"))
+	var nodes := {}
+	var st_p := SurfaceTool.new()
+	st_p.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_c := SurfaceTool.new()
+	st_c.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for seg: Vector3i in region.power_lines:
+		var ns := RegionMap.segment_nodes(seg)
+		nodes[ns[0]] = true
+		nodes[ns[1]] = true
+		var a := pylon_pos(ns[0])
+		var b := pylon_pos(ns[1])
+		var mid := (a + b) * 0.5
+		_pylon(st_p, mid)
+		for side in [-1.6, 1.6]:
+			var o := Vector3(0, 0, side) if seg.z == RegionMap.EDGE_H else Vector3(side, 0, 0)
+			for half: Array in [[a, mid], [mid, b]]:
+				_beam(st_c, (half[0] as Vector3) + o + Vector3(0, PYLON_H - 0.4, 0), (half[1] as Vector3) + o + Vector3(0, PYLON_H - 0.4, 0), 0.12)
+	for n: Vector2i in nodes:
+		_pylon(st_p, pylon_pos(n))
+	if not nodes.is_empty():
+		var mp := MeshInstance3D.new()
+		mp.mesh = st_p.commit()
+		mp.material_override = steel
+		_power.add_child(mp)
+		var mc := MeshInstance3D.new()
+		mc.mesh = st_c.commit()
+		mc.material_override = cable
+		mc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_power.add_child(mc)
+	_feed_node()
+	for q: Vector2i in region.plants:
+		_plant_node(q)
+
+
+## Lattice pylon: four legs and a cross arm.
+func _pylon(st: SurfaceTool, base: Vector3) -> void:
+	for dx in [-0.9, 0.9]:
+		for dz in [-0.9, 0.9]:
+			_beam(st, base + Vector3(dx, 0, dz), base + Vector3(dx * 0.3, PYLON_H, dz * 0.3), 0.22)
+	_beam(st, base + Vector3(-2.0, PYLON_H - 0.2, 0), base + Vector3(2.0, PYLON_H - 0.2, 0), 0.3)
+	_beam(st, base + Vector3(0, PYLON_H - 0.2, -2.0), base + Vector3(0, PYLON_H - 0.2, 2.0), 0.3)
+
+
+## Box of thickness [param t] from [param a] to [param b].
+static func _beam(st: SurfaceTool, a: Vector3, b: Vector3, t: float) -> void:
+	var d := b - a
+	var l := d.length()
+	if l < 0.001:
+		return
+	var f := d / l
+	var up := Vector3.UP if absf(f.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+	var r := f.cross(up).normalized() * t * 0.5
+	var u := r.cross(f).normalized() * t * 0.5
+	var c := [a - r - u, a + r - u, a + r + u, a - r + u, b - r - u, b + r - u, b + r + u, b - r + u]
+	var faces := [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [3, 2, 1, 0], [4, 5, 6, 7]]
+	for fc: Array in faces:
+		var p0: Vector3 = c[fc[0]]
+		var p1: Vector3 = c[fc[1]]
+		var p2: Vector3 = c[fc[2]]
+		var p3: Vector3 = c[fc[3]]
+		var n := (p1 - p0).cross(p2 - p0).normalized()
+		st.set_normal(-n)
+		st.add_vertex(p0)
+		st.add_vertex(p2)
+		st.add_vertex(p1)
+		st.add_vertex(p0)
+		st.add_vertex(p3)
+		st.add_vertex(p2)
+
+
+## Umspannwerk at the feed node: fenced yard with transformers and a label.
+func _feed_node() -> void:
+	var grid := world.grid
+	if grid.feed_node.x < 0:
+		return
+	var node := Node3D.new()
+	node.position = pylon_pos(grid.feed_node) + Vector3(5.0, 0, 5.0)
+	_power.add_child(node)
+	var pad := MeshInstance3D.new()
+	var pb := BoxMesh.new()
+	pb.size = Vector3(16, 0.3, 12)
+	pad.mesh = pb
+	pad.material_override = VisualFactory.material(Color("#8b8f94"))
+	pad.position.y = 0.15
+	node.add_child(pad)
+	for i in 3:
+		var tr := MeshInstance3D.new()
+		var tb := BoxMesh.new()
+		tb.size = Vector3(3.2, 4.0, 2.6)
+		tr.mesh = tb
+		tr.material_override = VisualFactory.material(Color("#5d6b5a"))
+		tr.position = Vector3(-5.0 + i * 5.0, 2.3, -1.5)
+		node.add_child(tr)
+		var ins := MeshInstance3D.new()
+		var ib := CylinderMesh.new()
+		ib.top_radius = 0.35
+		ib.bottom_radius = 0.35
+		ib.height = 2.4
+		ins.mesh = ib
+		ins.material_override = VisualFactory.material(Color("#c9c3b5"))
+		ins.position = tr.position + Vector3(0, 3.2, 0)
+		node.add_child(ins)
+	var house := MeshInstance3D.new()
+	var hb := BoxMesh.new()
+	hb.size = Vector3(6, 3.5, 3.5)
+	house.mesh = hb
+	house.material_override = VisualFactory.material(Color("#b9b2a2"))
+	house.position = Vector3(3.0, 1.9, 3.6)
+	node.add_child(house)
+	var lbl := Label3D.new()
+	lbl.text = grid.feed_name()
+	lbl.font_size = 96
+	lbl.pixel_size = 0.05
+	lbl.outline_size = 18
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.position = Vector3(0, 14.0, 0)
+	node.add_child(lbl)
+
+
+## Power plant on parcel [param q]: three wind turbines with turning rotors.
+func _plant_node(q: Vector2i) -> void:
+	var pm := parcel_m()
+	var node := Node3D.new()
+	node.position = Vector3((q.x + 0.5) * pm, GROUND_Y, (q.y + 0.5) * pm)
+	_power.add_child(node)
+	var white := VisualFactory.material(Color("#e8e6e1"))
+	var spots := [Vector3(-11, 0, -9), Vector3(10, 0, -4), Vector3(-3, 0, 11)]
+	for sp: Vector3 in spots:
+		var tower := MeshInstance3D.new()
+		var tc := CylinderMesh.new()
+		tc.top_radius = 0.6
+		tc.bottom_radius = 1.2
+		tc.height = 26.0
+		tc.radial_segments = 10
+		tower.mesh = tc
+		tower.material_override = white
+		tower.position = sp + Vector3(0, 13.0, 0)
+		node.add_child(tower)
+		var nac := MeshInstance3D.new()
+		var nb := BoxMesh.new()
+		nb.size = Vector3(1.6, 1.6, 4.0)
+		nac.mesh = nb
+		nac.material_override = white
+		nac.position = sp + Vector3(0, 26.4, 0.6)
+		node.add_child(nac)
+		var rotor := Node3D.new()
+		rotor.position = sp + Vector3(0, 26.4, -1.7)
+		node.add_child(rotor)
+		_rotors.append(rotor)
+		for k in 3:
+			var blade := MeshInstance3D.new()
+			var bb := BoxMesh.new()
+			bb.size = Vector3(0.8, 11.0, 0.25)
+			blade.mesh = bb
+			blade.material_override = white
+			var arm := Node3D.new()
+			arm.rotation.z = TAU * k / 3.0 + hash01(q.x, q.y, k)
+			rotor.add_child(arm)
+			blade.position = Vector3(0, 5.6, 0)
+			arm.add_child(blade)
+	var lbl := Label3D.new()
+	lbl.text = "%s\n%d kW" % [String(region.plants[q]["name"]), int(world.grid.plant_def(String(region.plants[q]["type"])).get("kw", 0))]
+	lbl.font_size = 96
+	lbl.pixel_size = 0.05
+	lbl.outline_size = 18
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.position = Vector3(0, 34.0, 0)
+	node.add_child(lbl)
 
 
 func _build_sites() -> void:
