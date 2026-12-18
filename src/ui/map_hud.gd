@@ -9,6 +9,7 @@ signal buy_requested(parcel: Vector2i)
 signal sell_requested(parcel: Vector2i)
 signal enter_requested(plot_id: int)
 signal remove_requested(plot_id: int)
+signal mine_remove_requested(parcel: Vector2i)
 signal finance_closed
 
 var game: Node   ## Main
@@ -98,6 +99,10 @@ func _fill_tools() -> void:
 	_section(_tools_box, "Werkzeug")
 	_add_tool("select", "Auswählen")
 	_add_tool("buy", "Land kaufen")
+	_section(_tools_box, "Rohstoffe und Strassen")
+	_add_tool("mine", "Förderanlage  ·  %s" % WorldSim.format_money(float(w.region.cfg.get("mine", {}).get("cost", 15000.0))))
+	_add_tool("road", "Strasse ziehen  ·  %s / Abschnitt" % WorldSim.format_money(w.road_cost()))
+	_add_tool("road_remove", "Strasse abreissen")
 	_section(_tools_box, "Fabrikhalle bauen")
 	for sid in w.reg.plot_order:
 		var ps: Dictionary = w.reg.plot_sizes[sid]
@@ -110,7 +115,7 @@ func _fill_tools() -> void:
 			var layout: Dictionary = w.blueprints.get_layout(n)
 			var cost := Blueprint.cost(w.reg, layout) + w.economy.hall_cost(String(layout.get("size_id", "")))
 			_add_tool("bp:" + n, "%s  ·  %s" % [n, WorldSim.format_money(cost)])
-	var hint := _label("Klick auf eine Parzelle wählt sie aus. Doppelklick auf eine Fabrik geht hinein. Rechtsklick bricht ab.", true, 12)
+	var hint := _label("Klick wählt eine Parzelle. Doppelklick auf eine Fabrik geht hinein. Strassen zieht man von Ecke zu Ecke entlang der Parzellengrenzen. Rechtsklick bricht ab.", true, 12)
 	hint.custom_minimum_size.x = 226
 	_tools_box.add_child(hint)
 	_bp_sig = str(names)
@@ -217,7 +222,7 @@ func refresh() -> void:
 	for k: String in _tool_btns:
 		var b: Button = _tool_btns[k]
 		b.set_pressed_no_signal(k == tool)
-		if k == "buy" or k.begins_with("factory:") or k.begins_with("bp:"):
+		if k in ["buy", "mine", "road"] or k.begins_with("factory:") or k.begins_with("bp:"):
 			b.disabled = w.money < 0.0 and not (w.freebuild or w.infinite_money)
 	if _info_panel.visible:
 		_refresh_info()
@@ -229,7 +234,8 @@ func _refresh_info() -> void:
 	var w: WorldSim = game.world
 	var p: Vector2i = game.map_selection
 	var plot: FactoryPlot = w.plot_by_id(int(w.region.sites[p])) if w.region.sites.has(p) else null
-	var sig := "%s|%s|%s|%s|%d" % [p, w.region.owned.has(p), plot.edit_mode if plot else "-", plot.floors.size() if plot else 0, int(w.money) / 500]
+	var mine: SimMine = w.region.mines.get(p)
+	var sig := "%s|%s|%s|%s|%d|%d|%d" % [p, w.region.owned.has(p), plot.edit_mode if plot else "-", plot.floors.size() if plot else 0, int(w.money) / 500, w.region.roads.size(), int(mine.stock) if mine else -1]
 	if plot:
 		sig += "|%d" % roundi(w.economy.plot_upkeep(plot))
 	if sig == _sig:
@@ -255,6 +261,10 @@ func _refresh_info() -> void:
 		var dist := w.region.city_distance(p)
 		if dist < INF:
 			txt += "Zur Stadt  %.0f Parzellen\n" % dist
+		if w.region.deposits.has(p):
+			var dep: Dictionary = w.region.deposits[p]
+			var prod := String(dep["product"])
+			txt += "Vorkommen  [b]%s[/b], %d %s/min\n" % [w.reg.display_name(prod), int(dep["rate_per_min"]), "L" if w.reg.is_liquid(prod) else "Stück"]
 		txt += "Besitz  %s" % ("[color=#%s]deine Parzelle[/color]" % UiTheme.OK.to_html(false) if w.region.owned.has(p) else "zu kaufen")
 	elif String(t.get("id", "")) == "stadt":
 		txt += "Hier wohnen die Leute, die später deine Waren kaufen."
@@ -262,7 +272,29 @@ func _refresh_info() -> void:
 		txt += "Lässt sich nicht bebauen."
 	rows.text = txt
 	_info_box.add_child(rows)
-	if plot:
+	if mine:
+		_info_box.add_child(HSeparator.new())
+		_info_box.add_child(_label("Förderanlage · %s" % w.reg.display_name(mine.product), false, 15))
+		var per := w.per_pallet(mine.product)
+		var unit := "L" if mine.liquid else "Stück"
+		var bar := ProgressBar.new()
+		bar.max_value = mine.capacity
+		bar.value = mine.stock
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(276, 12)
+		_info_box.add_child(bar)
+		var mt := RichTextLabel.new()
+		mt.bbcode_enabled = true
+		mt.fit_content = true
+		mt.scroll_active = false
+		var state := "[color=#%s]Lager voll, wartet auf Lkw[/color]" % UiTheme.WAIT.to_html(false) if mine.full() else "[color=#%s]fördert[/color]" % UiTheme.OK.to_html(false)
+		mt.text = "Lager  %d / %d %s (%.1f Paletten)\nRate  %d %s/min  ·  %s\nArbeiter  %d  ·  Löhne %s/min\n%s" % [int(mine.stock), int(mine.capacity), unit, mine.stock / per, int(mine.rate_per_min), unit, state, int(w.region.cfg.get("mine", {}).get("workers", 6)), WorldSim.format_money(w.economy.mine_wages()), _road_text(p, 1)]
+		_info_box.add_child(mt)
+		var rmm := _button("Förderanlage abreissen  ·  +%s" % WorldSim.format_money(float(w.region.cfg.get("mine", {}).get("cost", 15000.0))))
+		rmm.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rmm.pressed.connect(func() -> void: mine_remove_requested.emit(p))
+		_info_box.add_child(rmm)
+	elif plot:
 		_info_box.add_child(HSeparator.new())
 		_info_box.add_child(_label(plot.name, false, 15))
 		var pt := RichTextLabel.new()
@@ -273,7 +305,8 @@ func _refresh_info() -> void:
 		var machines := 0
 		for f: FactorySim in plot.floors:
 			machines += f.machines.size()
-		pt.text = "Zustand  %s\nMaschinen  %d  ·  Arbeiter  %d\nLöhne  %s/min\nUnterhalt  %s/min" % [state, machines, w.economy.plot_workers(plot), WorldSim.format_money(w.economy.plot_wages(plot)), WorldSim.format_money(w.economy.plot_upkeep(plot))]
+		var top := w.region.site_parcel(plot.id)
+		pt.text = "Zustand  %s\nMaschinen  %d  ·  Arbeiter  %d\nLöhne  %s/min\nUnterhalt  %s/min\n%s" % [state, machines, w.economy.plot_workers(plot), WorldSim.format_money(w.economy.plot_wages(plot)), WorldSim.format_money(w.economy.plot_upkeep(plot)), _road_text(top, w.economy.hall_span(plot.size_id))]
 		_info_box.add_child(pt)
 		var enter := _button("Fabrik betreten")
 		enter.alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -285,7 +318,10 @@ func _refresh_info() -> void:
 		rm.pressed.connect(func() -> void: remove_requested.emit(pid))
 		_info_box.add_child(rm)
 	elif w.region.owned.has(p):
-		_info_box.add_child(_label("Frei. Wähle links eine Fabrikhalle und klicke auf die Parzelle.", true, 13))
+		var hint := "Frei. Wähle links eine Fabrikhalle und klicke auf die Parzelle."
+		if w.region.deposits.has(p):
+			hint = "Hier liegt ein Vorkommen: mit \"Förderanlage\" abbauen."
+		_info_box.add_child(_label(hint, true, 13))
 		var sell := _button("Parzelle verkaufen  ·  +%s" % WorldSim.format_money(w.region.price(p)))
 		sell.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		sell.pressed.connect(func() -> void: sell_requested.emit(p))
@@ -299,11 +335,18 @@ func _refresh_info() -> void:
 	_summary()
 
 
+## "Strasse: angeschlossen" or a hint, for a site of [param span] parcels at [param p].
+func _road_text(p: Vector2i, span: int) -> String:
+	if game.world.region.site_connected(p, span):
+		return "Strasse  [color=#%s]angeschlossen[/color]" % UiTheme.OK.to_html(false)
+	return "Strasse  [color=#%s]fehlt, Lkw kommen nicht hin[/color]" % UiTheme.WAIT.to_html(false)
+
+
 ## Short region summary under the parcel info.
 func _summary() -> void:
 	var w: WorldSim = game.world
 	_info_box.add_child(HSeparator.new())
-	var s := _label("Land %d Parzellen  ·  Fabriken %d" % [w.region.owned.size(), w.plots.size()], true, 12)
+	var s := _label("Land %d Parzellen  ·  Fabriken %d  ·  Förderanlagen %d  ·  Strasse %d Abschnitte" % [w.region.owned.size(), w.plots.size(), w.region.mines.size(), w.region.roads.size()], true, 12)
 	_info_box.add_child(s)
 
 

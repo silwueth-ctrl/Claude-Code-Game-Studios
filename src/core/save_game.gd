@@ -31,7 +31,13 @@ static func capture(world: WorldSim) -> Dictionary:
 		var sites := []
 		for q: Vector2i in world.region.sites:
 			sites.append([q.x, q.y, int(world.region.sites[q])])
-		out["region"] = {"owned": owned, "sites": sites, "economy": world.economy.to_dict()}
+		var mines := []
+		for m: SimMine in world.region.mines.values():
+			mines.append([m.parcel.x, m.parcel.y, m.stock, m.produced])
+		var roads := []
+		for seg: Vector3i in world.region.roads:
+			roads.append([seg.x, seg.y, seg.z])
+		out["region"] = {"owned": owned, "sites": sites, "mines": mines, "roads": roads, "economy": world.economy.to_dict()}
 	for p: FactoryPlot in world.plots:
 		var e := {
 			"id": p.id, "name": p.name, "size_id": p.size_id,
@@ -71,7 +77,18 @@ static func apply(world: WorldSim, data: Dictionary) -> String:
 			world.region.owned[Vector2i(int(q[0]), int(q[1]))] = true
 		for q: Array in rd.get("sites", []):
 			world.region.sites[Vector2i(int(q[0]), int(q[1]))] = int(q[2])
+		for q: Array in rd.get("roads", []):
+			world.region.roads[Vector3i(int(q[0]), int(q[1]), int(q[2]))] = true
 	world.time = float(data.get("time", 0.0))
+	if data.has("region"):
+		for q: Array in data["region"].get("mines", []):
+			var mp := Vector2i(int(q[0]), int(q[1]))
+			if world.region.deposits.has(mp):
+				world.restore_mine(mp)
+				var m: SimMine = world.region.mines.get(mp)
+				if m:
+					m.stock = float(q[2])
+					m.produced = float(q[3])
 	world.set_money(float(data.get("money", 0.0)))
 	var first_err := ""
 	for e: Dictionary in data.get("plots", []):

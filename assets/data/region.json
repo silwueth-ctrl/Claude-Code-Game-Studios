@@ -1,15 +1,45 @@
 {
   "schema_version": 1,
-  "_doc": "Phase 1: eine kleine Karten-Region (Ebene 2). map: eine Zeile pro Parzellen-Reihe, ein Zeichen pro Parzelle (terrain-Schlüssel). parcel_cells: Kantenlänge einer Parzelle in Fabrik-Zellen (2x2 m); eine mittlere Fabrik (20x20) passt auf eine Parzelle, eine grosse (30x30) braucht 2x2 Parzellen (factory.<grösse>.parcels). land: Preis einer Parzelle = base_price × price_factor des Geländes × (1 + city_bonus × Nähe zur Stadt), Nähe = 1 - Abstand/city_radius_parcels (nicht unter 0). Verkauf einer leeren Parzelle gibt sell_back_factor zurück. factory: Hallenpreis und Unterhalt pro Minute je Grösse. economy: Lohn pro Arbeiter und Minute; Arbeiter einer Maschine = ihr Feld workers, sonst Zellen × workers_per_cell (mindestens workers_min); Unterhalt jeder Maschine, jedes Docks usw. = Kaufpreis × upkeep_rate_per_min pro Minute; Schulden kosten debt_interest_per_min vom Minus pro Minute. Laufende Kosten zählen nur, solange eine Fabrik im Live-Modus läuft. Alles Platzhalter zum Nachstellen.",
+  "_doc": "Phase 1: eine kleine Karten-Region (Ebene 2). map: eine Zeile pro Parzellen-Reihe, ein Zeichen pro Parzelle (terrain-Schlüssel). parcel_cells: Kantenlänge einer Parzelle in Fabrik-Zellen (2x2 m); eine mittlere Fabrik (20x20) passt auf eine Parzelle, eine grosse (30x30) braucht 2x2 Parzellen (factory.<grösse>.parcels). land: Preis einer Parzelle = base_price × price_factor des Geländes × (1 + city_bonus × Nähe zur Stadt), Nähe = 1 - Abstand/city_radius_parcels (nicht unter 0). Verkauf einer leeren Parzelle gibt sell_back_factor zurück. factory: Hallenpreis und Unterhalt pro Minute je Grösse. economy: Lohn pro Arbeiter und Minute; Arbeiter einer Maschine = ihr Feld workers, sonst Zellen × workers_per_cell (mindestens workers_min); Unterhalt jeder Maschine, jedes Docks usw. = Kaufpreis × upkeep_rate_per_min pro Minute; Schulden kosten debt_interest_per_min vom Minus pro Minute. Laufende Kosten zählen nur, solange eine Fabrik im Live-Modus läuft. Alles Platzhalter zum Nachstellen. deposits: Rohstoffvorkommen (unendlich, feste Förderrate in Stück bzw. Litern pro Minute); die Parzelle kostet land.deposit_bonus mehr. mine: Förderanlage auf einem Vorkommen (Preis, Unterhalt, Arbeiter, Lager in Paletten bis sie stoppt). road: Strassen laufen auf den Parzellengrenzen (ein Abschnitt = eine Parzellenkante), Preis und Unterhalt pro Abschnitt; nicht an See oder Berg. Eine Fabrik oder Förderanlage ist angeschlossen, wenn eine ihrer Kanten eine Strasse hat.",
   "name": "Talregion",
   "parcel_cells": 24,
   "start_money": 250000,
   "terrain": {
-    ".": { "id": "wiese",  "name": "Wiese",  "buildable": true,  "price_factor": 1.0, "color": "#5b7440" },
-    "W": { "id": "wald",   "name": "Wald",   "buildable": true,  "price_factor": 1.3, "color": "#46603a" },
-    "~": { "id": "wasser", "name": "See",    "buildable": false, "price_factor": 0.0, "color": "#2f5a73" },
-    "^": { "id": "berg",   "name": "Berg",   "buildable": false, "price_factor": 0.0, "color": "#6c6a64" },
-    "S": { "id": "stadt",  "name": "Stadt",  "buildable": false, "price_factor": 0.0, "color": "#77736b" }
+    ".": {
+      "id": "wiese",
+      "name": "Wiese",
+      "buildable": true,
+      "price_factor": 1.0,
+      "color": "#5b7440"
+    },
+    "W": {
+      "id": "wald",
+      "name": "Wald",
+      "buildable": true,
+      "price_factor": 1.3,
+      "color": "#46603a"
+    },
+    "~": {
+      "id": "wasser",
+      "name": "See",
+      "buildable": false,
+      "price_factor": 0.0,
+      "color": "#2f5a73"
+    },
+    "^": {
+      "id": "berg",
+      "name": "Berg",
+      "buildable": false,
+      "price_factor": 0.0,
+      "color": "#6c6a64"
+    },
+    "S": {
+      "id": "stadt",
+      "name": "Stadt",
+      "buildable": false,
+      "price_factor": 0.0,
+      "color": "#77736b"
+    }
   },
   "map": [
     "^^^^^.......WWWW~~~~",
@@ -31,12 +61,25 @@
     "base_price": 10000,
     "city_bonus": 1.0,
     "city_radius_parcels": 6,
-    "sell_back_factor": 1.0
+    "sell_back_factor": 1.0,
+    "deposit_bonus": 0.5
   },
   "factory": {
-    "klein":  { "parcels": 1, "cost": 8000,  "upkeep_per_min": 10 },
-    "mittel": { "parcels": 1, "cost": 25000, "upkeep_per_min": 25 },
-    "gross":  { "parcels": 2, "cost": 60000, "upkeep_per_min": 60 }
+    "klein": {
+      "parcels": 1,
+      "cost": 8000,
+      "upkeep_per_min": 10
+    },
+    "mittel": {
+      "parcels": 1,
+      "cost": 25000,
+      "upkeep_per_min": 25
+    },
+    "gross": {
+      "parcels": 2,
+      "cost": 60000,
+      "upkeep_per_min": 60
+    }
   },
   "economy": {
     "wage_per_worker_min": 6,
@@ -45,5 +88,36 @@
     "upkeep_rate_per_min": 0.002,
     "debt_interest_per_min": 0.0005,
     "cost_tick_s": 1.0
+  },
+  "deposits": [
+    { "product": "eisenerz", "parcel": [4, 1], "rate_per_min": 60 },
+    { "product": "eisenerz", "parcel": [16, 10], "rate_per_min": 60 },
+    { "product": "kohle", "parcel": [5, 3], "rate_per_min": 60 },
+    { "product": "kohle", "parcel": [16, 12], "rate_per_min": 60 },
+    { "product": "kupfererz", "parcel": [2, 5], "rate_per_min": 45 },
+    { "product": "kalkstein", "parcel": [18, 8], "rate_per_min": 60 },
+    { "product": "bauxit", "parcel": [15, 13], "rate_per_min": 45 },
+    { "product": "sand_quarz", "parcel": [15, 3], "rate_per_min": 60 },
+    { "product": "ton", "parcel": [10, 8], "rate_per_min": 60 },
+    { "product": "rohoel", "parcel": [11, 11], "rate_per_min": 1200 },
+    { "product": "rohwasser", "parcel": [2, 8], "rate_per_min": 2000 },
+    { "product": "fisch", "parcel": [18, 3], "rate_per_min": 30 },
+    { "product": "holz", "parcel": [13, 1], "rate_per_min": 45 },
+    { "product": "holz", "parcel": [15, 6], "rate_per_min": 45 },
+    { "product": "getreide", "parcel": [12, 9], "rate_per_min": 60 },
+    { "product": "getreide", "parcel": [3, 13], "rate_per_min": 60 },
+    { "product": "milch", "parcel": [6, 13], "rate_per_min": 600 }
+  ],
+  "mine": {
+    "name": "Förderanlage",
+    "cost": 15000,
+    "upkeep_per_min": 15,
+    "workers": 6,
+    "stock_pallets": 12
+  },
+  "road": {
+    "cost_per_segment": 2000,
+    "upkeep_per_min": 0.5,
+    "width_m": 7.0
   }
 }

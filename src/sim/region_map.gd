@@ -2,8 +2,14 @@ class_name RegionMap
 extends RefCounted
 ## Phase 1: the map region (level 2) as parcels. Every parcel has a terrain
 ## from region.json, can be bought (land grid) and can carry one site: a
-## factory plot (big ones span several parcels). Pure data, no nodes.
+## factory plot (big ones span several parcels) or a Förderanlage on a
+## resource deposit. Roads run on the parcel borders: a segment is
+## Vector3i(x, y, d), d = 0 from corner (x, y) to (x + 1, y), d = 1 from
+## (x, y) to (x, y + 1). Pure data, no nodes.
 ## Parcel p covers the cells [p * parcel_cells, (p + 1) * parcel_cells).
+
+const EDGE_H := 0   ## segment along the top border of parcel (x, y)
+const EDGE_V := 1   ## segment along the left border of parcel (x, y)
 
 var cfg: Dictionary
 var size := Vector2i.ZERO            ## parcels across and down
@@ -14,6 +20,9 @@ var owned: Dictionary = {}           ## Vector2i parcel -> true
 var sites: Dictionary = {}           ## Vector2i parcel -> plot id standing there
 var city_parcels: Array[Vector2i] = []
 var city_center := Vector2.ZERO      ## in parcels
+var deposits: Dictionary = {}        ## Vector2i parcel -> {"product", "rate_per_min"}
+var mines: Dictionary = {}           ## Vector2i parcel -> SimMine
+var roads: Dictionary = {}           ## Vector3i segment -> true
 
 
 func _init(config: Dictionary) -> void:
@@ -33,6 +42,9 @@ func _init(config: Dictionary) -> void:
 			terrain_keys.append(k)
 			if String(terrain_defs.get(k, {}).get("id", "")) == "stadt":
 				city_parcels.append(Vector2i(x, y))
+	for d: Dictionary in cfg.get("deposits", []):
+		var pp: Array = d.get("parcel", [0, 0])
+		deposits[Vector2i(int(pp[0]), int(pp[1]))] = {"product": String(d.get("product", "")), "rate_per_min": float(d.get("rate_per_min", 60.0))}
 	if not city_parcels.is_empty():
 		var sum := Vector2.ZERO
 		for c in city_parcels:
@@ -84,7 +96,8 @@ func price(p: Vector2i) -> float:
 	var base := float(land.get("base_price", 10000.0)) * float(terrain(p).get("price_factor", 1.0))
 	var radius := float(land.get("city_radius_parcels", 6.0))
 	var near := maxf(0.0, 1.0 - city_distance(p) / radius) if radius > 0.0 else 0.0
-	return round(base * (1.0 + float(land.get("city_bonus", 1.0)) * near) / 100.0) * 100.0
+	var bonus := float(land.get("deposit_bonus", 0.5)) if deposits.has(p) else 0.0
+	return round(base * (1.0 + float(land.get("city_bonus", 1.0)) * near + bonus) / 100.0) * 100.0
 
 
 ## Why parcel [param p] cannot be bought, or "".
@@ -102,8 +115,8 @@ func buy_error(p: Vector2i) -> String:
 func sell_error(p: Vector2i) -> String:
 	if not owned.has(p):
 		return "Gehört dir nicht"
-	if sites.has(p):
-		return "Erst die Fabrik darauf abreissen"
+	if sites.has(p) or mines.has(p):
+		return "Erst abreissen, was darauf steht"
 	return ""
 
 
@@ -124,9 +137,129 @@ func site_error(p: Vector2i, span: int) -> String:
 			return "Ausserhalb der Karte"
 		if not owned.has(q):
 			return "Erst das Land kaufen" if span == 1 else "Braucht %d×%d eigene Parzellen" % [span, span]
-		if sites.has(q):
+		if sites.has(q) or mines.has(q):
 			return "Hier steht schon etwas"
 	return ""
+
+
+## Why a Förderanlage cannot go on parcel [param p], or "".
+func mine_error(p: Vector2i) -> String:
+	if not deposits.has(p):
+		return "Hier gibt es kein Vorkommen"
+	if not owned.has(p):
+		return "Erst das Land kaufen"
+	if sites.has(p) or mines.has(p):
+		return "Hier steht schon etwas"
+	return ""
+
+
+# --- Roads -------------------------------------------------------------------
+
+## Parcels on both sides of road segment [param seg] (some may be outside).
+static func segment_parcels(seg: Vector3i) -> Array[Vector2i]:
+	if seg.z == EDGE_H:
+		return [Vector2i(seg.x, seg.y), Vector2i(seg.x, seg.y - 1)]
+	return [Vector2i(seg.x, seg.y), Vector2i(seg.x - 1, seg.y)]
+
+
+## The two corner nodes of segment [param seg].
+static func segment_nodes(seg: Vector3i) -> Array[Vector2i]:
+	var a := Vector2i(seg.x, seg.y)
+	return [a, a + (Vector2i(1, 0) if seg.z == EDGE_H else Vector2i(0, 1))]
+
+
+## Segment between two neighbouring corner nodes (or z = -1 if they are not neighbours).
+static func segment_between(a: Vector2i, b: Vector2i) -> Vector3i:
+	var d := b - a
+	match d:
+		Vector2i(1, 0):
+			return Vector3i(a.x, a.y, EDGE_H)
+		Vector2i(-1, 0):
+			return Vector3i(b.x, b.y, EDGE_H)
+		Vector2i(0, 1):
+			return Vector3i(a.x, a.y, EDGE_V)
+		Vector2i(0, -1):
+			return Vector3i(b.x, b.y, EDGE_V)
+	return Vector3i(0, 0, -1)
+
+
+func node_in_bounds(n: Vector2i) -> bool:
+	return n.x >= 0 and n.y >= 0 and n.x <= size.x and n.y <= size.y
+
+
+## Why a road cannot go on segment [param seg], or "".
+func road_error(seg: Vector3i) -> String:
+	var nodes := segment_nodes(seg)
+	if seg.z < 0 or not node_in_bounds(nodes[0]) or not node_in_bounds(nodes[1]):
+		return "Ausserhalb der Karte"
+	if roads.has(seg):
+		return "Hier ist schon eine Strasse"
+	for q in segment_parcels(seg):
+		var tid := terrain_id(q)
+		if tid == "wasser" or tid == "berg":
+			return "Keine Strasse am See oder am Berg"
+	return ""
+
+
+## Border segments around a site of [param span] parcels at [param p].
+static func site_edges(p: Vector2i, span: int) -> Array[Vector3i]:
+	var out: Array[Vector3i] = []
+	for i in span:
+		out.append(Vector3i(p.x + i, p.y, EDGE_H))
+		out.append(Vector3i(p.x + i, p.y + span, EDGE_H))
+		out.append(Vector3i(p.x, p.y + i, EDGE_V))
+		out.append(Vector3i(p.x + span, p.y + i, EDGE_V))
+	return out
+
+
+## Road nodes at the border of the site (span parcels at p): where a truck
+## can stop. Empty when no road touches the site.
+func site_road_nodes(p: Vector2i, span: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for seg in site_edges(p, span):
+		if roads.has(seg):
+			for n in segment_nodes(seg):
+				if not out.has(n):
+					out.append(n)
+	return out
+
+
+func site_connected(p: Vector2i, span: int) -> bool:
+	return not site_road_nodes(p, span).is_empty()
+
+
+## Corner nodes reachable over one road segment from [param n].
+func road_neighbours(n: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if roads.has(segment_between(n, n + d)):
+			out.append(n + d)
+	return out
+
+
+## Shortest road path (corner nodes) from any of [param from] to any of
+## [param to]; empty when they are not connected.
+func road_path(from: Array[Vector2i], to: Array[Vector2i]) -> Array[Vector2i]:
+	var prev := {}
+	var queue: Array[Vector2i] = []
+	for n in from:
+		prev[n] = n
+		queue.append(n)
+	var head := 0
+	while head < queue.size():
+		var n := queue[head]
+		head += 1
+		if to.has(n):
+			var path: Array[Vector2i] = [n]
+			while prev[n] != n:
+				n = prev[n]
+				path.push_front(n)
+			return path
+		for m in road_neighbours(n):
+			if not prev.has(m):
+				prev[m] = n
+				queue.append(m)
+	return []
 
 
 ## Cell origin for a plot of [param plot_size] cells centred on the

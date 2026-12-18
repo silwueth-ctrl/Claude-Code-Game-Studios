@@ -320,13 +320,9 @@ func place_blueprint(layout: Dictionary, err: Array[String]) -> FactoryPlot:
 ## Region: wages and upkeep of every live factory and interest on debt for
 ## [param dt] game seconds.
 func _charge_running_costs(dt: float) -> void:
-	var wages := 0.0
-	var upkeep := 0.0
-	for p in plots:
-		if p.edit_mode:
-			continue
-		wages += economy.plot_wages(p)
-		upkeep += economy.plot_upkeep(p)
+	var rc := running_costs()
+	var wages := float(rc["lohn"])
+	var upkeep := float(rc["unterhalt"])
 	var f := dt / 60.0
 	var interest := economy.interest(money)
 	for pair: Array in [["lohn", wages], ["unterhalt", upkeep], ["zinsen", interest]]:
@@ -347,6 +343,9 @@ func running_costs() -> Dictionary:
 			continue
 		out["lohn"] += economy.plot_wages(p)
 		out["unterhalt"] += economy.plot_upkeep(p)
+	out["lohn"] += region.mines.size() * economy.mine_wages()
+	out["unterhalt"] += region.mines.size() * float(region.cfg.get("mine", {}).get("upkeep_per_min", 15.0))
+	out["unterhalt"] += region.roads.size() * float(region.cfg.get("road", {}).get("upkeep_per_min", 0.5))
 	out["zinsen"] = economy.interest(money)
 	out["summe"] = float(out["lohn"]) + float(out["unterhalt"]) + float(out["zinsen"])
 	return out
@@ -435,6 +434,88 @@ func place_blueprint_at(p: Vector2i, layout: Dictionary, err: Array[String]) -> 
 	_spend(inside, "bau")
 	plots_changed.emit()
 	return plot
+
+
+## Builds a Förderanlage on the own deposit parcel [param p]. Returns "" or an error.
+func build_mine(p: Vector2i) -> String:
+	var err := region.mine_error(p)
+	if not err.is_empty():
+		return err
+	var mc: Dictionary = region.cfg.get("mine", {})
+	var cost := float(mc.get("cost", 15000.0))
+	if not _free() and money < cost:
+		return "Nicht genug Geld (%s benötigt)" % format_money(cost)
+	restore_mine(p)
+	_spend(cost, "bau")
+	plots_changed.emit()
+	return ""
+
+
+## Puts a Förderanlage on deposit parcel [param p] without checks or cost (loading).
+func restore_mine(p: Vector2i) -> void:
+	var dep: Dictionary = region.deposits[p]
+	var prod := String(dep["product"])
+	var liquid := reg.is_liquid(prod)
+	region.mines[p] = SimMine.new(p, prod, float(dep["rate_per_min"]), float(region.cfg.get("mine", {}).get("stock_pallets", 12)) * per_pallet(prod), liquid, time)
+
+
+## Pieces (litres for a liquid) on one pallet of [param prod].
+func per_pallet(prod: String) -> float:
+	return float(reg.bal("pallet", "liquid_l", 1000.0)) if reg.is_liquid(prod) else float(reg.pallet_size(prod))
+
+
+## Tears down the Förderanlage on [param p] and refunds it (its stock is lost).
+func remove_mine(p: Vector2i) -> String:
+	if not region.mines.has(p):
+		return "Keine Förderanlage"
+	region.mines.erase(p)
+	_spend(-float(region.cfg.get("mine", {}).get("cost", 15000.0)), "bau")
+	plots_changed.emit()
+	return ""
+
+
+## Price of one road segment.
+func road_cost() -> float:
+	return float(region.cfg.get("road", {}).get("cost_per_segment", 2000.0))
+
+
+## Builds road segments on the straight line from corner [param a] to
+## corner [param b] (same row or column). Already built segments are kept.
+## Returns [segments built, error text or ""].
+func build_road(a: Vector2i, b: Vector2i) -> Array:
+	if a.x != b.x and a.y != b.y:
+		return [0, "Strassen nur gerade entlang der Parzellengrenzen"]
+	var step := Vector2i(signi(b.x - a.x), signi(b.y - a.y))
+	var built := 0
+	var n := a
+	while n != b:
+		var seg := RegionMap.segment_between(n, n + step)
+		n += step
+		if region.roads.has(seg):
+			continue
+		var err := region.road_error(seg)
+		if err.is_empty() and not _free() and money < road_cost():
+			err = "Nicht genug Geld (%s pro Abschnitt)" % format_money(road_cost())
+		if not err.is_empty():
+			if built > 0:
+				plots_changed.emit()
+			return [built, err]
+		region.roads[seg] = true
+		_spend(road_cost(), "bau")
+		built += 1
+	if built > 0:
+		plots_changed.emit()
+	return [built, ""]
+
+
+## Removes road segment [param seg] and refunds it.
+func remove_road(seg: Vector3i) -> String:
+	if not region.roads.has(seg):
+		return "Hier ist keine Strasse"
+	region.roads.erase(seg)
+	_spend(-road_cost(), "bau")
+	plots_changed.emit()
+	return ""
 
 
 ## Tears down an empty factory and refunds the hall. Returns "" or an error.
@@ -549,6 +630,9 @@ func advance(dt: float) -> void:
 		if _cost_acc >= tick:
 			_charge_running_costs(_cost_acc)
 			_cost_acc = 0.0
+	if region != null:
+		for m: SimMine in region.mines.values():
+			m.step(dt, time)
 	for p in plots:
 		if not p.edit_mode:
 			p.step(dt)

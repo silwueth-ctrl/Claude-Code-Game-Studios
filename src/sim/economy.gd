@@ -18,6 +18,7 @@ const CATEGORIES := {
 
 var cfg: Dictionary          ## region.json "economy"
 var factory_cfg: Dictionary  ## region.json "factory"
+var _region_cfg: Dictionary
 var reg: DataRegistry
 var totals: Dictionary = {}  ## category -> signed sum (income +, expense -)
 var _meters: Dictionary = {} ## category -> RateMeter of signed amounts
@@ -28,6 +29,7 @@ func _init(registry: DataRegistry, region_cfg: Dictionary) -> void:
 	reg = registry
 	cfg = region_cfg.get("economy", {})
 	factory_cfg = region_cfg.get("factory", {})
+	_region_cfg = region_cfg
 
 
 ## Books [param amount] (positive = income, negative = expense) at game time [param now].
@@ -93,6 +95,11 @@ func plot_upkeep(plot: FactoryPlot) -> float:
 
 func _cost(def_id: String) -> float:
 	return float(reg.get_def(def_id).get("cost", 0.0))
+
+
+## Wages of one Förderanlage per minute.
+func mine_wages() -> float:
+	return float(_region_cfg.get("mine", {}).get("workers", 6)) * float(cfg.get("wage_per_worker_min", 6.0))
 
 
 ## Interest per minute on a negative balance [param money].
