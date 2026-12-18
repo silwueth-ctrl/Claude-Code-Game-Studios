@@ -101,6 +101,8 @@ var _forced_map_hover := false
 var _road_start := Vector2i(-1, -1)    ## corner where a road drag began (-1 = none)
 var route_from: Dictionary = {}        ## start of a route being planned ({} = none)
 var route_mode := "lkw"                ## "lkw" or "zug": what the route being planned uses
+var route_plan: Dictionary = {}        ## automatic route being looked at: {"from", "to", "plans": Array[Dictionary], "sel": int}
+var planner: RoutePlanner
 var route_pick_plot := -1              ## factory clicked as target: choose its entry dock
 var map_truck := -1                    ## selected truck on the map (-1 = none)
 
@@ -455,7 +457,7 @@ func _on_action(a: String) -> void:
 	if map_mode:
 		match a:
 			"tool_select":
-				if not route_from.is_empty():
+				if not route_from.is_empty() or not route_plan.is_empty():
 					_cancel_route()
 				map_truck = -1
 				set_map_tool("select")
@@ -712,7 +714,7 @@ func _demolish(local: Vector2i) -> void:
 
 func _on_secondary_clicked(screen: Vector2) -> void:
 	if map_mode:
-		if not route_from.is_empty():
+		if not route_from.is_empty() or not route_plan.is_empty():
 			_cancel_route()
 		set_map_tool("select")
 		return
@@ -969,6 +971,17 @@ func _apply_cmdline() -> void:
 		elif a.begins_with("--selecttruck="):
 			map_truck = int(a.split("=")[1])
 			_region_view.selected_truck = map_truck
+		elif a.begins_with("--plan="):
+			# --plan=mine:x,y>city:id  : opens the route planner's proposal
+			var pparts := a.split("=")[1].split(">")
+			var pe: Array[Dictionary] = []
+			for part: String in pparts:
+				var kv := part.split(":")
+				var nums := kv[1].split(",")
+				pe.append({"kind": "mine", "parcel": Vector2i(int(nums[0]), int(nums[1]))} if kv[0] == "mine" else {"kind": "city", "id": int(nums[0])})
+			_make_plan(pe[0], pe[1])
+		elif a.begins_with("--plansel="):
+			_plan_select(int(a.split("=")[1]))
 		elif a.begins_with("--routefrom="):
 			var b := a.split("=")[1].split(",")
 			route_from = {"kind": "mine", "parcel": Vector2i(int(b[0]), int(b[1]))}
@@ -1135,6 +1148,18 @@ func _setup_region_ui() -> void:
 			set_map_tool("select")
 			_hud.toast("Ziel anklicken: Fabrik oder Stadt"))
 		_map_hud.route_to_chosen.connect(_finish_route)
+		_map_hud.route_auto_chosen.connect(func(ep: Dictionary) -> void:
+			route_from = ep
+			route_mode = "auto"
+			route_plan = {}
+			_show_plan_preview()
+			route_pick_plot = -1
+			set_map_tool("select")
+			_hud.toast("Ziel anklicken: Fabrik oder Stadt"))
+		_map_hud.plan_selected.connect(_plan_select)
+		_map_hud.plan_vehicles_changed.connect(_plan_vehicles)
+		_map_hud.plan_confirmed.connect(_plan_confirm)
+		_map_hud.plan_cancelled.connect(_plan_cancel)
 		dash.add_buttons(_map_hud.overview_box, 0)
 		_map_hud.overlay_toggled.connect(func(layer: String, on: bool) -> void: overlays.set_layer(layer, on))
 		_map_hud.rename_requested.connect(func(key: String) -> void: dash.rename.open(key, world.site_name(key)))
@@ -1500,6 +1525,9 @@ func _feedback(err: String, ok_text: String, ok_sound: String) -> void:
 
 
 func _finish_route(to: Dictionary) -> void:
+	if route_mode == "auto":
+		_make_plan(route_from, to)
+		return
 	var res: Array = world.fleet.add_route(route_from, to, route_mode)
 	if String(res[1]).is_empty():
 		_feedback("", "%s angelegt: %s → %s" % [("Zugroute" if route_mode == "zug" else "Lkw-Route"), world.fleet.endpoint_name(route_from), world.fleet.endpoint_name(to)], "bauen")
@@ -1510,7 +1538,71 @@ func _finish_route(to: Dictionary) -> void:
 		_feedback(String(res[1]), "", "")
 
 
+## Plans the way between two endpoints and shows the proposal (nothing is built yet).
+func _make_plan(from: Dictionary, to: Dictionary) -> void:
+	if planner == null or planner.world != world:
+		planner = RoutePlanner.new(world)
+	var plans := planner.plan_all(from, to)
+	route_from = {}
+	route_mode = "lkw"
+	route_pick_plot = -1
+	var possible := plans.filter(func(p: Dictionary) -> bool: return String(p["error"]).is_empty())
+	if possible.is_empty():
+		_feedback(String(plans[0]["error"]), "", "")
+		return
+	route_plan = {"from": from, "to": to, "plans": plans, "sel": 0}
+	_show_plan_preview()
+	if _map_hud:
+		_map_hud.refresh()
+
+
+func _show_plan_preview() -> void:
+	if route_plan.is_empty():
+		_region_view.show_plan_preview([], false)
+		return
+	var p: Dictionary = (route_plan["plans"] as Array)[int(route_plan["sel"])]
+	_region_view.show_plan_preview(p["segments"], p["mode"] == TruckFleet.MODE_TRAIN)
+
+
+func _plan_select(i: int) -> void:
+	if route_plan.is_empty():
+		return
+	route_plan["sel"] = clampi(i, 0, (route_plan["plans"] as Array).size() - 1)
+	_show_plan_preview()
+	_map_hud.refresh()
+
+
+func _plan_vehicles(delta: int) -> void:
+	if route_plan.is_empty():
+		return
+	var p: Dictionary = (route_plan["plans"] as Array)[int(route_plan["sel"])]
+	planner.set_vehicles(p, int(p["vehicles"]) + delta)
+	_map_hud.refresh()
+
+
+func _plan_confirm() -> void:
+	if route_plan.is_empty():
+		return
+	var p: Dictionary = (route_plan["plans"] as Array)[int(route_plan["sel"])]
+	var res := planner.apply(p, route_plan["from"], route_plan["to"])
+	if String(res[1]).is_empty():
+		_feedback("", "%s gebaut: %s → %s" % [("Zugroute" if p["mode"] == "zug" else "Lkw-Route"), world.fleet.endpoint_name(route_plan["from"]), world.fleet.endpoint_name(route_plan["to"])], "bauen")
+		route_plan = {}
+		_show_plan_preview()
+	else:
+		_feedback(String(res[1]), "", "")
+
+
+func _plan_cancel() -> void:
+	route_plan = {}
+	_show_plan_preview()
+	if _map_hud:
+		_map_hud.refresh()
+
+
 func _cancel_route() -> void:
+	route_plan = {}
+	_show_plan_preview()
 	route_from = {}
 	route_mode = "lkw"
 	route_pick_plot = -1

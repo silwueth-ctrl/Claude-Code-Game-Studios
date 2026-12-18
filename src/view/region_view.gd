@@ -19,6 +19,7 @@ var _sig := ""
 var _roads: MeshInstance3D
 var _rails: MeshInstance3D
 var _road_preview: MeshInstance3D
+var _plan_preview: MeshInstance3D   ## new segments of the route plan being looked at
 var _sites: Node3D                ## deposits and Förderanlagen
 var _piles: Dictionary = {}       ## mine parcel -> Node3D whose scale shows the stock
 var _trucks: Dictionary = {}      ## truck id -> Node3D
@@ -60,6 +61,10 @@ func setup(w: WorldSim) -> void:
 	add_child(_power)
 	_truck_root = Node3D.new()
 	add_child(_truck_root)
+	_plan_preview = MeshInstance3D.new()
+	_plan_preview.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_plan_preview.visible = false
+	add_child(_plan_preview)
 	_route_lines = MeshInstance3D.new()
 	_route_lines.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_route_lines)
@@ -289,6 +294,27 @@ func show_road_preview(a: Vector2i, b: Vector2i, ok: bool, kind: String = "road"
 	_road_preview.position.y = GROUND_Y + 0.25
 	_road_preview.material_override = VisualFactory.material(Color(UiTheme.OK, 0.55) if ok else Color(UiTheme.BAD, 0.55), true, true)
 	_road_preview.visible = true
+
+
+## Shows the segments a route plan would build ([param rail]: railway) in green;
+## no segments hides it.
+func show_plan_preview(segments: Array, rail: bool) -> void:
+	if segments.is_empty():
+		_plan_preview.visible = false
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var w := RAIL_W if rail else float(region.cfg.get("road", {}).get("width_m", 7.0))
+	var off := Vector3(RAIL_OFFSET, 0, RAIL_OFFSET) if rail else Vector3.ZERO
+	for seg: Vector3i in segments:
+		var ns := RegionMap.segment_nodes(seg)
+		var pa := node_pos(ns[0]) + off
+		var pb := node_pos(ns[1]) + off
+		_rect(st, Rect2(Vector2(minf(pa.x, pb.x), minf(pa.z, pb.z)) - Vector2(w, w) * 0.5, Vector2(absf(pb.x - pa.x), absf(pb.z - pa.z)) + Vector2(w, w)))
+	_plan_preview.mesh = st.commit()
+	_plan_preview.position.y = GROUND_Y + 0.3
+	_plan_preview.material_override = VisualFactory.material(Color(UiTheme.OK, 0.7), true, true)
+	_plan_preview.visible = true
 
 
 func hide_road_preview() -> void:
