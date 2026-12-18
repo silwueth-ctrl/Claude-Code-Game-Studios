@@ -50,6 +50,7 @@ extends Node3D
 ##   --mapselect=<x,y> region: select parcel x,y on the map
 ##   --maptool=<tool>  region: map tool (buy, factory:mittel, ...); ghost at the selected parcel
 ##   --mapfocus=<x,y,d> region: camera on parcel x,y from distance d
+##   --wheel=<n>       region: turn the mouse wheel n steps (negative = out), one per frame, at the screen centre
 ##   --finance         open the account panel ("Konto")
 ##   --startmenu       show the start screen even with other options
 
@@ -89,6 +90,8 @@ var overlays: MapOverlays     ## switchable map overlays (region only)
 var _sun: DirectionalLight3D
 var _scan_t := 0.0
 var _delivered_seen: Dictionary = {}   ## "plot|product" already delivered once
+var _label_alpha := 1.0
+var _wheel_left := 0                   ## --wheel: steps still to turn
 var map_mode := false                  ## region: the map is shown, not a factory
 var map_tool := "select"               ## "select", "buy", "factory:<size>", "bp:<name>", "mine", "road", "road_remove", "power", "power_remove", "plant:<type>"
 var map_selection := Vector2i(-1, -1)  ## chosen parcel on the map
@@ -220,10 +223,29 @@ func _connect_input() -> void:
 	_router.orbit_requested.connect(func(d: Vector2) -> void: _rig.orbit(d.x, d.y))
 	_router.pan_requested.connect(func(d: Vector2) -> void: _rig.pan(d.x, d.y))
 	_router.keyboard_pan.connect(func(v: Vector2) -> void: _rig.pan_world(v))
-	_router.zoom_requested.connect(func(s: float) -> void:
-		if not _over_ui(get_viewport().get_mouse_position()):
-			_rig.zoom(s))
+	_router.zoom_requested.connect(_on_zoom)
 	_router.action.connect(_on_action)
+
+
+## Mouse wheel: zoom towards the cursor; in the region, zooming far enough
+## in over a factory enters it and zooming out of it returns to the map.
+func _on_zoom(steps: float, at: Vector2 = Vector2(-1.0, -1.0)) -> void:
+	var mouse := get_viewport().get_mouse_position() if at.x < 0.0 else at
+	if _over_ui(mouse):
+		return
+	_rig.zoom_at(steps, mouse)
+	if not world.is_region() or _rig.flying():
+		return
+	if map_mode and steps > 0.0:
+		var gp: Variant = _rig.ground_point(mouse, 0.0)
+		if gp == null:
+			return
+		var pl := ZoomLod.plot_at(world, gp, CELL)
+		if pl != null and _rig.distance <= ZoomLod.enter_distance(ZoomLod.plot_view_distance(pl.sim.size.x, CELL)):
+			enter_plot(pl, true)
+	elif not map_mode and steps < 0.0 and current_plot != null:
+		if _rig.distance >= ZoomLod.leave_distance(ZoomLod.plot_view_distance(current_plot.sim.size.x, CELL)):
+			enter_map(true)
 
 
 func _connect_hud() -> void:
@@ -390,9 +412,13 @@ func set_floor(f: int) -> void:
 	_hud.refresh()
 
 
-func _focus_plot(p: FactoryPlot) -> void:
+func _focus_plot(p: FactoryPlot, animate: bool = false) -> void:
 	var center := Vector3((p.origin.x + p.sim.size.x * 0.5) * CELL, p.current_floor * PlotView.floor_height(_reg), (p.origin.y + p.sim.size.y * 0.5) * CELL)
-	_rig.focus(center, p.sim.size.x * CELL * 1.35)
+	var d := ZoomLod.plot_view_distance(p.sim.size.x, CELL)
+	if animate:
+		_rig.fly_to(center, d)
+	else:
+		_rig.focus(center, d)
 
 
 func set_tool(kind: String, def_id: String) -> void:
@@ -445,9 +471,9 @@ func _on_action(a: String) -> void:
 	if a == "toggle_map":
 		if world.is_region() and not _hud.console_open():
 			if map_mode and current_plot != null:
-				enter_plot(current_plot)
+				enter_plot(current_plot, true)
 			elif not map_mode:
-				enter_map()
+				enter_map(true)
 		return
 	if a == "toggle_finance":
 		if _map_hud and not _hud.console_open():
@@ -747,6 +773,11 @@ func _select(local: Vector2i) -> void:
 
 
 func _process(delta: float) -> void:
+	if _wheel_left != 0:
+		var st := signf(float(_wheel_left))
+		_wheel_left -= int(st)
+		_on_zoom(st, get_viewport().get_visible_rect().size * 0.5)
+	_fade_labels()
 	world.tick(delta)
 	_scan_t -= delta
 	if _scan_t <= 0.0:
@@ -757,6 +788,17 @@ func _process(delta: float) -> void:
 		_autosave_t = 0.0
 		var err := SaveGame.save_to(world, save_path)
 		_hud.toast("Automatisch gespeichert" if err.is_empty() else err)
+
+
+## Map labels fade out when the camera is very far away (zoom level of detail).
+func _fade_labels() -> void:
+	if overlays == null or not map_mode:
+		return
+	var a := ZoomLod.label_alpha(_rig.distance)
+	if is_equal_approx(a, _label_alpha):
+		return
+	_label_alpha = a
+	overlays.set_label_alpha(a)
 
 
 ## Applies volumes, window mode and shadows from [member settings].
@@ -1001,6 +1043,8 @@ func _apply_cmdline() -> void:
 			var f := a.split("=")[1].split(",")
 			var pm := world.region.parcel_cells * CELL
 			_rig.focus(Vector3((float(f[0]) + 0.5) * pm, 0.0, (float(f[1]) + 0.5) * pm), float(f[2]) if f.size() > 2 else 200.0)
+		elif a.begins_with("--wheel="):
+			_wheel_left = int(a.split("=")[1])
 		elif a == "--finance":
 			if _map_hud:
 				_map_hud.show_finance(true)
@@ -1201,7 +1245,7 @@ func _teardown_region_ui() -> void:
 
 
 ## Shows the region map; the factory you were in stays as it is.
-func enter_map() -> void:
+func enter_map(animate: bool = false) -> void:
 	if not world.is_region():
 		return
 	map_mode = true
@@ -1217,11 +1261,14 @@ func enter_map() -> void:
 	var c := Vector2(world.region.size) * 0.5 * pm
 	if current_plot != null:
 		c = Vector2(current_plot.origin + current_plot.ground().size / 2) * CELL
-	_rig.focus(Vector3(c.x, 0.0, c.y), 420.0)
+	if animate:
+		_rig.fly_to(Vector3(c.x, 0.0, c.y), ZoomLod.MAP_DISTANCE)
+	else:
+		_rig.focus(Vector3(c.x, 0.0, c.y), ZoomLod.MAP_DISTANCE)
 
 
 ## Goes into factory [param p] (region): its floor grid, build menu and info panel.
-func enter_plot(p: FactoryPlot) -> void:
+func enter_plot(p: FactoryPlot, animate: bool = false) -> void:
 	if p == null:
 		return
 	map_mode = false
@@ -1236,7 +1283,7 @@ func enter_plot(p: FactoryPlot) -> void:
 	if _sun:
 		_sun.directional_shadow_max_distance = 180.0
 	_hud.rebuild_plot_list()
-	_focus_plot(p)
+	_focus_plot(p, animate)
 	_hud.refresh()
 
 
