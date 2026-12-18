@@ -21,6 +21,7 @@ var start_plot: String = ""
 var plot_gap_cells: int = 4
 var balance: Dictionary = {}
 var visuals: Dictionary = {}         ## sector templates and palettes
+var region: Dictionary = {}          ## Phase-1 map region (region.json), empty if missing
 var errors: Array[String] = []
 var _prices: Dictionary = {}         ## product -> fixed unit price (memo)
 
@@ -49,6 +50,13 @@ func load_from_dir(dir: String = DEFAULT_DIR) -> bool:
 	if not errors.is_empty():
 		return false
 	visuals = parsed["visuals"]
+	var rt := FileAccess.get_file_as_string(dir + "/region.json")
+	if not rt.is_empty():
+		var rd: Variant = JSON.parse_string(rt)
+		if typeof(rd) == TYPE_DICTIONARY:
+			region = rd
+		else:
+			errors.append("Kein gültiges JSON: %s/region.json" % dir)
 	return load_from_dicts(parsed["products"], parsed["machines"], parsed["balance"], parsed["plots"])
 
 

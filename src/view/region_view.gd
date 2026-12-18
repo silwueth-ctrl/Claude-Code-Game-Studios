@@ -1,0 +1,725 @@
+class_name RegionView
+extends Node3D
+## Draws the Phase-1 map region: terrain per parcel, parcel grid, owned land,
+## mountains, forest, lake and the city (placeholder houses). Factories are
+## drawn by their PlotViews on top. Read-only on [RegionMap].
+
+const CELL := VisualFactory.CELL
+const GROUND_Y := -0.06
+
+var world: WorldSim
+var region: RegionMap
+var _terrain: MeshInstance3D
+var _owned: MeshInstance3D
+var _hover: MeshInstance3D
+var _select: MeshInstance3D
+var _trees: MultiMeshInstance3D
+var _trunks: MultiMeshInstance3D
+var _sig := ""
+var _roads: MeshInstance3D
+var _road_preview: MeshInstance3D
+var _sites: Node3D                ## deposits and Förderanlagen
+var _piles: Dictionary = {}       ## mine parcel -> Node3D whose scale shows the stock
+var _trucks: Dictionary = {}      ## truck id -> Node3D
+var _truck_root: Node3D
+var _route_lines: MeshInstance3D
+var _route_sig := ""
+var selected_truck := -1          ## truck id highlighted (or -1)
+
+
+func setup(w: WorldSim) -> void:
+	world = w
+	region = w.region
+	_build_terrain()
+	_build_mountains()
+	_build_city()
+	_owned = MeshInstance3D.new()
+	add_child(_owned)
+	_roads = MeshInstance3D.new()
+	_roads.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_roads)
+	_road_preview = MeshInstance3D.new()
+	_road_preview.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_road_preview.visible = false
+	add_child(_road_preview)
+	_sites = Node3D.new()
+	add_child(_sites)
+	_truck_root = Node3D.new()
+	add_child(_truck_root)
+	_route_lines = MeshInstance3D.new()
+	_route_lines.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_route_lines)
+	_hover = _frame_mesh(Color(1, 1, 1, 0.9))
+	_select = _frame_mesh(Color(UiTheme.ACCENT, 1.0))
+	_hover.visible = false
+	_select.visible = false
+	refresh()
+
+
+## Side of one parcel in metres.
+func parcel_m() -> float:
+	return region.parcel_cells * CELL
+
+
+## Rebuilds what depends on ownership and sites (owned frames, forest).
+func refresh() -> void:
+	var sig := "%s|%s|%s|%s" % [region.owned.keys(), region.sites.keys(), region.mines.keys(), region.roads.size()]
+	if sig == _sig:
+		return
+	_sig = sig
+	_build_owned()
+	_build_forest()
+	_build_roads()
+	_build_sites()
+
+
+func _process(_delta: float) -> void:
+	_update_trucks()
+	for p: Vector2i in _piles:
+		var m: SimMine = region.mines.get(p)
+		if m != null:
+			var f := clampf(m.stock / maxf(m.capacity, 1.0), 0.0, 1.0)
+			(_piles[p] as Node3D).scale = Vector3(1.0, 0.08 + 0.92 * f, 1.0) if m.liquid else Vector3.ONE * (0.25 + 0.75 * f)
+
+
+## Truck scale on the map (the model is built small, for the dock).
+const TRUCK_SCALE := 3.2
+const LANE := 1.8
+
+## Trucks drive on the right lane of the road; they are the playback of
+## the route's pallet flow (no collisions).
+func _update_trucks() -> void:
+	var fleet: TruckFleet = world.fleet
+	if fleet == null:
+		return
+	var seen := {}
+	var sig := ""
+	for r: Dictionary in fleet.routes:
+		sig += "%d:%d;" % [int(r["id"]), (r["path"] as Array).size()]
+		for t: Dictionary in r["trucks"]:
+			var id := int(t["id"])
+			seen[id] = true
+			var n: Node3D = _trucks.get(id)
+			if n == null:
+				n = _truck_node()
+				_truck_root.add_child(n)
+				_trucks[id] = n
+			var pose: Array = fleet.truck_pose(r, t)
+			var pos: Vector3 = pose[0]
+			var dir: Vector3 = pose[1]
+			var right := Vector3(-dir.z, 0, dir.x)
+			n.position = pos + right * LANE + Vector3(0, GROUND_Y + 0.15, 0)
+			n.rotation.y = atan2(-dir.z, dir.x)
+			var cargo: Node3D = n.get_node_or_null("Ladung")
+			if cargo:
+				cargo.visible = float(t["units"]) > 0.0
+			var mark: Node3D = n.get_node_or_null("Auswahl")
+			if mark:
+				mark.visible = id == selected_truck
+	for id: int in _trucks.keys():
+		if not seen.has(id):
+			(_trucks[id] as Node).queue_free()
+			_trucks.erase(id)
+	if sig != _route_sig:
+		_route_sig = sig
+		_build_route_lines()
+
+
+func _truck_node() -> Node3D:
+	var n := Node3D.new()
+	var model := ModelCatalog.instance("fahrzeug:sattelzug", Vector2(5, 2))
+	if model == null:
+		model = Node3D.new()
+		var box := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(4.5, 1.6, 1.6)
+		box.mesh = bm
+		box.position.y = 0.8
+		box.material_override = VisualFactory.material(Color("#d9dde2"))
+		model.add_child(box)
+	model.scale *= TRUCK_SCALE
+	n.add_child(model)
+	var cargo := MeshInstance3D.new()
+	cargo.name = "Ladung"
+	var cb := BoxMesh.new()
+	cb.size = Vector3(7.0, 2.2, 4.0)
+	cargo.mesh = cb
+	cargo.material_override = VisualFactory.material(UiTheme.WAIT.darkened(0.25))
+	cargo.position = Vector3(-1.2, 5.6, 0)
+	n.add_child(cargo)
+	var mark := MeshInstance3D.new()
+	mark.name = "Auswahl"
+	var cm := CylinderMesh.new()
+	cm.top_radius = 9.0
+	cm.bottom_radius = 9.0
+	cm.height = 0.2
+	mark.mesh = cm
+	mark.material_override = VisualFactory.material(Color(UiTheme.ACCENT, 0.6), true, true)
+	mark.visible = false
+	n.add_child(mark)
+	return n
+
+
+## Thin petrol lines along the roads each route uses.
+func _build_route_lines() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var any := false
+	var pm := parcel_m()
+	for r: Dictionary in world.fleet.routes:
+		var path: Array = r["path"]
+		for i in path.size() - 1:
+			var a: Vector2i = path[i]
+			var b: Vector2i = path[i + 1]
+			var pa := Vector2(a) * pm
+			var pb := Vector2(b) * pm
+			var lo := Vector2(minf(pa.x, pb.x), minf(pa.y, pb.y))
+			var hi := Vector2(maxf(pa.x, pb.x), maxf(pa.y, pb.y))
+			_rect(st, Rect2(lo - Vector2(0.5, 0.5), hi - lo + Vector2(1.0, 1.0)))
+			any = true
+	_route_lines.mesh = st.commit() if any else null
+	_route_lines.position.y = GROUND_Y + 0.16
+	_route_lines.material_override = VisualFactory.material(Color(UiTheme.TEAL, 0.8), true, true)
+
+
+## Truck id nearest to [param point] (metres) within [param radius], or -1.
+func truck_near(point: Vector3, radius: float = 12.0) -> int:
+	var best := -1
+	var bd := radius
+	for id: int in _trucks:
+		var d := (_trucks[id] as Node3D).position.distance_to(Vector3(point.x, (_trucks[id] as Node3D).position.y, point.z))
+		if d < bd:
+			bd = d
+			best = id
+	return best
+
+
+## World position of road corner node [param n] (metres).
+func node_pos(n: Vector2i) -> Vector3:
+	return Vector3(n.x * parcel_m(), GROUND_Y, n.y * parcel_m())
+
+
+## Preview of a road from corner [param a] to [param b] (green or red).
+func show_road_preview(a: Vector2i, b: Vector2i, ok: bool) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var w := float(region.cfg.get("road", {}).get("width_m", 7.0))
+	var pa := node_pos(a)
+	var pb := node_pos(b)
+	var r := Rect2(Vector2(minf(pa.x, pb.x), minf(pa.z, pb.z)) - Vector2(w, w) * 0.5, Vector2(absf(pb.x - pa.x), absf(pb.z - pa.z)) + Vector2(w, w))
+	_rect(st, r)
+	_road_preview.mesh = st.commit()
+	_road_preview.position.y = GROUND_Y + 0.25
+	_road_preview.material_override = VisualFactory.material(Color(UiTheme.OK, 0.55) if ok else Color(UiTheme.BAD, 0.55), true, true)
+	_road_preview.visible = true
+
+
+func hide_road_preview() -> void:
+	_road_preview.visible = false
+
+
+func _build_roads() -> void:
+	if region.roads.is_empty():
+		_roads.mesh = null
+		return
+	var w := float(region.cfg.get("road", {}).get("width_m", 7.0))
+	var pm := parcel_m()
+	var asphalt := SurfaceTool.new()
+	asphalt.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var marks := SurfaceTool.new()
+	marks.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var nodes := {}
+	for seg: Vector3i in region.roads:
+		var ns := RegionMap.segment_nodes(seg)
+		for n in ns:
+			nodes[n] = true
+		var a := Vector2(ns[0]) * pm
+		if seg.z == RegionMap.EDGE_H:
+			_rect(asphalt, Rect2(a.x, a.y - w * 0.5, pm, w))
+			var x := a.x + w * 0.5 + 2.0
+			while x + 4.0 < a.x + pm - w * 0.5:
+				_rect(marks, Rect2(x, a.y - 0.15, 4.0, 0.3), 0.02)
+				x += 8.0
+		else:
+			_rect(asphalt, Rect2(a.x - w * 0.5, a.y, w, pm))
+			var y := a.y + w * 0.5 + 2.0
+			while y + 4.0 < a.y + pm - w * 0.5:
+				_rect(marks, Rect2(a.x - 0.15, y, 0.3, 4.0), 0.02)
+				y += 8.0
+	for n: Vector2i in nodes:
+		var c := Vector2(n) * pm
+		_rect(asphalt, Rect2(c.x - w * 0.5, c.y - w * 0.5, w, w), 0.005)
+	var mesh := asphalt.commit()
+	marks.commit(mesh)
+	_roads.mesh = mesh
+	_roads.position.y = GROUND_Y + 0.1
+	_roads.set_surface_override_material(0, VisualFactory.material(Color("#3b3e42")))
+	_roads.set_surface_override_material(1, VisualFactory.material(Color("#d9d6cc")))
+
+
+func _build_sites() -> void:
+	for c in _sites.get_children():
+		c.queue_free()
+	_piles.clear()
+	var reg := world.reg
+	var pm := parcel_m()
+	for p: Vector2i in region.deposits:
+		if region.sites.has(p):
+			continue
+		var dep: Dictionary = region.deposits[p]
+		var prod := String(dep["product"])
+		var col := Color(String(reg.products.get(prod, {}).get("color", "#999999")))
+		var centre := Vector3((p.x + 0.5) * pm, GROUND_Y, (p.y + 0.5) * pm)
+		var node := Node3D.new()
+		node.position = centre
+		_sites.add_child(node)
+		var unit := "L" if reg.is_liquid(prod) else "Stk"
+		var lbl := Label3D.new()
+		lbl.text = "%s\n%d %s/min" % [reg.display_name(prod), int(dep["rate_per_min"]), unit]
+		lbl.font_size = 96
+		lbl.pixel_size = 0.05
+		lbl.outline_size = 18
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.no_depth_test = false
+		lbl.position = Vector3(0, 26.0, 0)
+		lbl.modulate = Color(1, 1, 1, 0.95)
+		node.add_child(lbl)
+		if region.mines.has(p):
+			_mine_node(node, region.mines[p], col)
+		else:
+			_deposit_node(node, p, col, reg.is_liquid(prod))
+
+
+## Unmined deposit: a few heaps (or a dark pool for a liquid) in the product colour.
+func _deposit_node(node: Node3D, p: Vector2i, col: Color, liquid: bool) -> void:
+	if liquid:
+		var pool := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 7.0
+		cm.bottom_radius = 7.0
+		cm.height = 0.2
+		cm.radial_segments = 10
+		pool.mesh = cm
+		pool.material_override = VisualFactory.material(col.darkened(0.45))
+		pool.position.y = 0.12
+		node.add_child(pool)
+		return
+	for i in 4:
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.0
+		cone.bottom_radius = 2.2 + 1.4 * hash01(p.x, p.y, 40 + i)
+		cone.height = 2.0 + 1.6 * hash01(p.x, p.y, 50 + i)
+		cone.radial_segments = 6
+		cone.rings = 1
+		var mi := MeshInstance3D.new()
+		mi.mesh = cone
+		mi.material_override = VisualFactory.material(col.darkened(0.2))
+		mi.position = Vector3((hash01(p.x, p.y, 60 + i) - 0.5) * 14.0, cone.height * 0.5, (hash01(p.x, p.y, 70 + i) - 0.5) * 14.0)
+		node.add_child(mi)
+
+
+## Förderanlage: hall, headframe or pump, and a heap or tank that grows with the stock.
+func _mine_node(node: Node3D, m: SimMine, col: Color) -> void:
+	var concrete := VisualFactory.material(Color("#8b8f94"))
+	var steel := VisualFactory.material(Color("#4c5560"))
+	var accent := VisualFactory.material(UiTheme.ACCENT.darkened(0.35))
+	var pad := MeshInstance3D.new()
+	var pb := BoxMesh.new()
+	pb.size = Vector3(34, 0.3, 34)
+	pad.mesh = pb
+	pad.material_override = VisualFactory.material(Color("#6f7378"))
+	pad.position.y = 0.15
+	node.add_child(pad)
+	var hall := MeshInstance3D.new()
+	var hb := BoxMesh.new()
+	hb.size = Vector3(14, 7, 10)
+	hall.mesh = hb
+	hall.material_override = concrete
+	hall.position = Vector3(-8, 3.8, -8)
+	node.add_child(hall)
+	var roof := MeshInstance3D.new()
+	var rb := BoxMesh.new()
+	rb.size = Vector3(14.6, 0.6, 10.6)
+	roof.mesh = rb
+	roof.material_override = accent
+	roof.position = Vector3(-8, 7.5, -8)
+	node.add_child(roof)
+	if m.liquid:
+		# Pump jack and a tank that fills up.
+		var tank_base := Node3D.new()
+		tank_base.position = Vector3(8, 0.3, 6)
+		node.add_child(tank_base)
+		var shell := MeshInstance3D.new()
+		var sc := CylinderMesh.new()
+		sc.top_radius = 5.0
+		sc.bottom_radius = 5.0
+		sc.height = 9.0
+		sc.radial_segments = 16
+		shell.mesh = sc
+		shell.material_override = VisualFactory.material(Color(0.85, 0.87, 0.9, 0.35), true)
+		shell.position.y = 4.5
+		tank_base.add_child(shell)
+		var fill := MeshInstance3D.new()
+		var fc := CylinderMesh.new()
+		fc.top_radius = 4.8
+		fc.bottom_radius = 4.8
+		fc.height = 8.8
+		fc.radial_segments = 16
+		fill.mesh = fc
+		fill.material_override = VisualFactory.material(col)
+		fill.position.y = 4.4
+		var pivot := Node3D.new()
+		pivot.add_child(fill)
+		tank_base.add_child(pivot)
+		_piles[m.parcel] = pivot
+		var beam := MeshInstance3D.new()
+		var bb := BoxMesh.new()
+		bb.size = Vector3(9, 0.8, 0.8)
+		beam.mesh = bb
+		beam.material_override = steel
+		beam.position = Vector3(8, 6.0, -8)
+		beam.rotation.z = 0.25
+		node.add_child(beam)
+		var post := MeshInstance3D.new()
+		var pbx := BoxMesh.new()
+		pbx.size = Vector3(1.2, 5.6, 1.2)
+		post.mesh = pbx
+		post.material_override = steel
+		post.position = Vector3(8, 3.1, -8)
+		node.add_child(post)
+	else:
+		# Headframe with wheel, and the heap of what was mined.
+		for sx: float in [-2.2, 2.2]:
+			for sz: float in [-2.2, 2.2]:
+				var leg := MeshInstance3D.new()
+				var lb := BoxMesh.new()
+				lb.size = Vector3(1.1, 16, 1.1)
+				leg.mesh = lb
+				leg.material_override = steel
+				leg.position = Vector3(8 + sx, 8.0, -8 + sz)
+				node.add_child(leg)
+		for hy: float in [5.0, 10.0, 15.0]:
+			var ring := MeshInstance3D.new()
+			var rbx := BoxMesh.new()
+			rbx.size = Vector3(5.5, 0.6, 5.5)
+			ring.mesh = rbx
+			ring.material_override = steel
+			ring.position = Vector3(8, hy, -8)
+			node.add_child(ring)
+		var wheel := MeshInstance3D.new()
+		var wc := CylinderMesh.new()
+		wc.top_radius = 3.2
+		wc.bottom_radius = 3.2
+		wc.height = 0.8
+		wc.radial_segments = 14
+		wheel.mesh = wc
+		wheel.material_override = accent
+		wheel.rotation.x = PI * 0.5
+		wheel.position = Vector3(8, 18.5, -8)
+		node.add_child(wheel)
+		var heap := Node3D.new()
+		heap.position = Vector3(5, 0.3, 7)
+		node.add_child(heap)
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.0
+		cone.bottom_radius = 7.0
+		cone.height = 6.0
+		cone.radial_segments = 9
+		cone.rings = 1
+		var hm := MeshInstance3D.new()
+		hm.mesh = cone
+		hm.material_override = VisualFactory.material(col.darkened(0.15))
+		hm.position.y = 3.0
+		heap.add_child(hm)
+		_piles[m.parcel] = heap
+
+
+## Shows the hover frame on parcel [param p] (span parcels), or hides it.
+func show_hover(p: Vector2i, span: int = 1, ok: bool = true) -> void:
+	_hover.visible = region.in_bounds(p)
+	_place_frame(_hover, p, span)
+	(_hover.material_override as StandardMaterial3D).albedo_color = Color(1, 1, 1, 0.9) if ok else Color(UiTheme.BAD, 0.95)
+
+
+func hide_hover() -> void:
+	_hover.visible = false
+
+
+## Marks the selected parcel(s), or hides the mark for (-1, -1).
+func show_selection(p: Vector2i, span: int = 1) -> void:
+	_select.visible = region.in_bounds(p)
+	_place_frame(_select, p, span)
+
+
+func _place_frame(mi: MeshInstance3D, p: Vector2i, span: int) -> void:
+	var pm := parcel_m()
+	mi.position = Vector3(p.x * pm, GROUND_Y + 0.08, p.y * pm)
+	mi.scale = Vector3(span, 1.0, span)
+
+
+func _frame_mesh(color: Color) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pm := parcel_m()
+	var w := 0.9
+	_rect(st, Rect2(0, 0, pm, w))
+	_rect(st, Rect2(0, pm - w, pm, w))
+	_rect(st, Rect2(0, w, w, pm - 2 * w))
+	_rect(st, Rect2(pm - w, w, w, pm - 2 * w))
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = VisualFactory.material(color, true, true)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+
+static func _rect(st: SurfaceTool, r: Rect2, y: float = 0.0) -> void:
+	var a := Vector3(r.position.x, y, r.position.y)
+	var b := Vector3(r.end.x, y, r.position.y)
+	var c := Vector3(r.end.x, y, r.end.y)
+	var d := Vector3(r.position.x, y, r.end.y)
+	st.set_normal(Vector3.UP)
+	st.add_vertex(a)
+	st.add_vertex(b)
+	st.add_vertex(c)
+	st.add_vertex(a)
+	st.add_vertex(c)
+	st.add_vertex(d)
+
+
+## Deterministic 0..1 noise per parcel (colour variation, tree places).
+static func hash01(x: int, y: int, salt: int = 0) -> float:
+	var h := (x * 73856093) ^ (y * 19349663) ^ (salt * 83492791)
+	h = (h ^ (h >> 13)) * 1274126177
+	return float(absi(h) % 10007) / 10007.0
+
+
+func _build_terrain() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pm := parcel_m()
+	var line := 0.35
+	for y in region.size.y:
+		for x in region.size.x:
+			var p := Vector2i(x, y)
+			var t := region.terrain(p)
+			var col := Color(String(t.get("color", "#8aa765")))
+			col = col.lightened(0.025 * hash01(x, y)) if hash01(x, y, 1) > 0.5 else col.darkened(0.035 * hash01(x, y))
+			var depth := -0.9 if region.terrain_id(p) == "wasser" else 0.0
+			st.set_color(col)
+			_rect(st, Rect2(x * pm + line, y * pm + line, pm - 2 * line, pm - 2 * line), depth)
+			# Parcel border: a slightly darker seam (none on water).
+			st.set_color(col.darkened(0.18) if depth == 0.0 else col)
+			_rect(st, Rect2(x * pm, y * pm, pm, line), depth)
+			_rect(st, Rect2(x * pm, y * pm + pm - line, pm, line), depth)
+			_rect(st, Rect2(x * pm, y * pm + line, line, pm - 2 * line), depth)
+			_rect(st, Rect2(x * pm + pm - line, y * pm + line, line, pm - 2 * line), depth)
+	_terrain = MeshInstance3D.new()
+	_terrain.mesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 1.0
+	_terrain.material_override = mat
+	_terrain.position.y = GROUND_Y
+	add_child(_terrain)
+	# Lake shore: water parcels sit lower, a sandy rim around them.
+	var shore := SurfaceTool.new()
+	shore.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for y in region.size.y:
+		for x in region.size.x:
+			if region.terrain_id(Vector2i(x, y)) != "wasser":
+				continue
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var q := Vector2i(x, y) + d
+				if region.in_bounds(q) and region.terrain_id(q) != "wasser":
+					_wall(shore, Vector2(x, y) * pm, d, pm, -0.9, GROUND_Y)
+	var shore_mi := MeshInstance3D.new()
+	shore_mi.mesh = shore.commit()
+	shore_mi.material_override = VisualFactory.material(Color("#8f8466"))
+	add_child(shore_mi)
+
+
+## Vertical strip on the side [param d] of the parcel at [param o].
+static func _wall(st: SurfaceTool, o: Vector2, d: Vector2i, pm: float, y0: float, y1: float) -> void:
+	var a: Vector2
+	var b: Vector2
+	match d:
+		Vector2i(1, 0):
+			a = o + Vector2(pm, 0)
+			b = o + Vector2(pm, pm)
+		Vector2i(-1, 0):
+			a = o + Vector2(0, pm)
+			b = o
+		Vector2i(0, 1):
+			a = o + Vector2(pm, pm)
+			b = o + Vector2(0, pm)
+		_:
+			a = o
+			b = o + Vector2(pm, 0)
+	var n := Vector3(-d.x, 0, -d.y)
+	st.set_normal(n)
+	st.add_vertex(Vector3(a.x, y0, a.y))
+	st.add_vertex(Vector3(b.x, y0, b.y))
+	st.add_vertex(Vector3(b.x, y1, b.y))
+	st.add_vertex(Vector3(a.x, y0, a.y))
+	st.add_vertex(Vector3(b.x, y1, b.y))
+	st.add_vertex(Vector3(a.x, y1, a.y))
+
+
+func _build_mountains() -> void:
+	var pm := parcel_m()
+	var rock := VisualFactory.material(Color("#4d4a45"))
+	var dark := VisualFactory.material(Color("#403d39"))
+	var snow := VisualFactory.material(Color("#c9ccd0"))
+	for y in region.size.y:
+		for x in region.size.x:
+			if region.terrain_id(Vector2i(x, y)) != "berg":
+				continue
+			# Inner mountain parcels (with mountain neighbours) are higher.
+			var n := 0
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				if region.terrain_id(Vector2i(x, y) + d) == "berg" or not region.in_bounds(Vector2i(x, y) + d):
+					n += 1
+			for i in 2:
+				var h := (14.0 + 26.0 * hash01(x, y, 3 + i)) * (0.6 + 0.15 * n)
+				var r := pm * (0.42 + 0.14 * hash01(x, y, 7 + i))
+				var cone := CylinderMesh.new()
+				cone.top_radius = 0.0
+				cone.bottom_radius = r
+				cone.height = h
+				cone.radial_segments = 6 + i
+				cone.rings = 1
+				var mi := MeshInstance3D.new()
+				mi.mesh = cone
+				mi.material_override = rock if i == 0 else dark
+				var off := Vector2(hash01(x, y, 11 + i) - 0.5, hash01(x, y, 13 + i) - 0.5) * pm * 0.4
+				mi.position = Vector3((x + 0.5) * pm + off.x, GROUND_Y + h * 0.5, (y + 0.5) * pm + off.y)
+				mi.rotation.y = hash01(x, y, 17 + i) * TAU
+				add_child(mi)
+				if h > 26.0:
+					var cap := CylinderMesh.new()
+					cap.top_radius = 0.0
+					cap.bottom_radius = r * 0.22
+					cap.height = h * 0.22
+					cap.radial_segments = cone.radial_segments
+					cap.rings = 1
+					var ci := MeshInstance3D.new()
+					ci.mesh = cap
+					ci.material_override = snow
+					ci.position = Vector3(0, h * 0.5 - h * 0.11 + 0.05, 0)
+					mi.add_child(ci)
+
+
+func _build_forest() -> void:
+	if _trees:
+		_trees.queue_free()
+		_trunks.queue_free()
+	var pm := parcel_m()
+	var spots: Array[Transform3D] = []
+	for y in region.size.y:
+		for x in region.size.x:
+			var p := Vector2i(x, y)
+			if region.terrain_id(p) != "wald" or region.sites.has(p) or region.deposits.has(p):
+				continue
+			for i in 22:
+				var s := 0.8 + 0.6 * hash01(x, y, 100 + i)
+				var pos := Vector3((x + 0.06 + 0.88 * hash01(x, y, 200 + i)) * pm, GROUND_Y, (y + 0.06 + 0.88 * hash01(x, y, 300 + i)) * pm)
+				spots.append(Transform3D(Basis().scaled(Vector3(s, s, s)), pos))
+	var crown := CylinderMesh.new()
+	crown.top_radius = 0.0
+	crown.bottom_radius = 2.6
+	crown.height = 8.0
+	crown.radial_segments = 7
+	crown.rings = 1
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = 0.35
+	trunk.bottom_radius = 0.45
+	trunk.height = 2.0
+	trunk.radial_segments = 5
+	trunk.rings = 1
+	_trees = _multi(crown, spots, Vector3(0, 6.0, 0), Color("#2f5230"))
+	_trunks = _multi(trunk, spots, Vector3(0, 1.0, 0), Color("#5b4636"))
+
+
+func _multi(mesh: Mesh, spots: Array[Transform3D], lift: Vector3, color: Color) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = spots.size()
+	for i in spots.size():
+		var t := spots[i]
+		mm.set_instance_transform(i, Transform3D(t.basis, t.origin + t.basis * lift))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = VisualFactory.material(color)
+	add_child(mi)
+	return mi
+
+
+## Placeholder city: blocks of houses on the city parcels with streets
+## between them (step 4 gives the city its demand).
+func _build_city() -> void:
+	var pm := parcel_m()
+	var spots: Array[Transform3D] = []
+	var roofs: Array[Transform3D] = []
+	var block := 4
+	var lot := pm / block
+	for p in region.city_parcels:
+		for by in block:
+			for bx in block:
+				var h := 4.0 + 18.0 * pow(hash01(p.x * 4 + bx, p.y * 4 + by, 400), 2.0)
+				var near := 1.0 - clampf(region.city_distance(p) / 2.5, 0.0, 1.0)
+				h *= 0.7 + 0.9 * near
+				var w := lot * (0.55 + 0.2 * hash01(p.x * 4 + bx, p.y * 4 + by, 500))
+				var c := Vector3(p.x * pm + (bx + 0.5) * lot, GROUND_Y, p.y * pm + (by + 0.5) * lot)
+				spots.append(Transform3D(Basis().scaled(Vector3(w, h, w)), c + Vector3(0, h * 0.5, 0)))
+				roofs.append(Transform3D(Basis().scaled(Vector3(w * 1.04, 0.5, w * 1.04)), c + Vector3(0, h + 0.25, 0)))
+	var box := BoxMesh.new()
+	var houses := _multi(box, spots, Vector3.ZERO, Color("#8f897e"))
+	houses.name = "Haeuser"
+	_multi(box, roofs, Vector3.ZERO, Color("#7a4a3c"))
+	var lbl := Label3D.new()
+	lbl.text = String(region.cfg.get("city_name", "Stadt"))
+	lbl.font_size = 220
+	lbl.pixel_size = 0.04
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.outline_size = 24
+	lbl.position = Vector3(region.city_center.x * pm, 46.0, region.city_center.y * pm)
+	add_child(lbl)
+
+
+func _build_owned() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pm := parcel_m()
+	var w := 0.7
+	var fill := SurfaceTool.new()
+	fill.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for p: Vector2i in region.owned:
+		var o := Vector2(p) * pm
+		# Frame only on sides not shared with another own parcel.
+		if not region.owned.has(p + Vector2i(0, -1)):
+			_rect(st, Rect2(o.x, o.y, pm, w))
+		if not region.owned.has(p + Vector2i(0, 1)):
+			_rect(st, Rect2(o.x, o.y + pm - w, pm, w))
+		if not region.owned.has(p + Vector2i(-1, 0)):
+			_rect(st, Rect2(o.x, o.y, w, pm))
+		if not region.owned.has(p + Vector2i(1, 0)):
+			_rect(st, Rect2(o.x + pm - w, o.y, w, pm))
+		fill.set_color(Color(UiTheme.ACCENT, 0.14))
+		_rect(fill, Rect2(o.x, o.y, pm, pm), -0.01)
+	if region.owned.is_empty():
+		_owned.mesh = null
+		return
+	var mesh := st.commit()
+	fill.commit(mesh)
+	_owned.mesh = mesh
+	_owned.position.y = GROUND_Y + 0.04
+	_owned.set_surface_override_material(0, VisualFactory.material(Color(UiTheme.ACCENT, 0.9), true, true))
+	var fm := VisualFactory.material(Color(1, 1, 1, 1), true, true)
+	fm.vertex_color_use_as_albedo = true
+	fm.vertex_color_is_srgb = true
+	_owned.set_surface_override_material(1, fm)
+	_owned.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
