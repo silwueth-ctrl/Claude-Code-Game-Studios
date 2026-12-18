@@ -11,6 +11,7 @@ signal enter_requested(plot_id: int)
 signal remove_requested(plot_id: int)
 signal mine_remove_requested(parcel: Vector2i)
 signal plant_remove_requested(parcel: Vector2i)
+signal hub_remove_requested(parcel: Vector2i)
 signal finance_closed
 signal route_from_chosen(ep: Dictionary, mode: String)    ## start planning a route here ("lkw" or "zug")
 signal route_to_chosen(ep: Dictionary)      ## finish it with this target
@@ -128,6 +129,7 @@ func _fill_tools() -> void:
 	_add_tool("road", "Strasse ziehen  ·  %s / Abschnitt" % WorldSim.format_money(w.road_cost()))
 	_add_tool("road_remove", "Strasse abreissen")
 	if w.has_trains():
+		_add_tool("hub", "Umladestelle  ·  %s" % WorldSim.format_money(w.hub_cost()))
 		_add_tool("rail", "Gleis ziehen  ·  %s / Abschnitt" % WorldSim.format_money(w.rail_cost()))
 		_add_tool("rail_remove", "Gleis abreissen")
 	if w.scouts != null and w.scouts.enabled():
@@ -335,7 +337,7 @@ func refresh() -> void:
 	for k: String in _tool_btns:
 		var b: Button = _tool_btns[k]
 		b.set_pressed_no_signal(k == tool)
-		if k in ["buy", "mine", "road", "power", "rail", "scout"] or k.begins_with("factory:") or k.begins_with("bp:") or k.begins_with("plant:"):
+		if k in ["buy", "mine", "hub", "road", "power", "rail", "scout"] or k.begins_with("factory:") or k.begins_with("bp:") or k.begins_with("plant:"):
 			b.disabled = w.money < 0.0 and not (w.freebuild or w.infinite_money)
 	_refresh_scouts()
 	if _routes_btn:
@@ -383,7 +385,7 @@ func _refresh_info() -> void:
 	var p: Vector2i = game.map_selection
 	var plot: FactoryPlot = w.plot_by_id(int(w.region.sites[p])) if w.region.sites.has(p) else null
 	var mine: SimMine = w.region.mines.get(p)
-	var sig := "%s|%s|%s|%s|%d|%d|%d|%d|%s|%d|%s|%d|%d|%d" % [p, w.region.owned.has(p), plot.edit_mode if plot else "-", plot.floors.size() if plot else 0, int(w.money) / 500, w.region.roads.size() + w.region.rails.size() * 1000, w.region.power_lines.size(), w.region.plants.size(), w.region.plants.get(p, {}).get("name", ""), int(mine.stock) if mine else -1, game.route_from, game.map_truck, game.route_pick_plot, int(w.time)]
+	var sig := "%s|%s|%s|%s|%d|%d|%d|%d|%s|%d|%s|%d|%d|%d" % [p, w.region.owned.has(p), plot.edit_mode if plot else "-", plot.floors.size() if plot else 0, int(w.money) / 500, w.region.roads.size() + w.region.rails.size() * 1000, w.region.power_lines.size(), w.region.plants.size() + w.region.hubs.size() * 100, w.region.plants.get(p, {}).get("name", "") if not w.region.hubs.has(p) else "h%d" % int(w.region.hubs[p].total_pallets()), int(mine.stock) if mine else -1, game.route_from, game.map_truck, game.route_pick_plot, int(w.time)]
 	sig += "|%s" % _plan_sig()
 	_tabs.set_context(_map_context(), w)
 	_tabs.refresh_pages()
@@ -464,6 +466,8 @@ func _refresh_info() -> void:
 		_info_box.add_child(rmm)
 	elif w.region.plants.has(p):
 		_plant_info(p)
+	elif w.region.hubs.has(p):
+		_hub_info(p)
 	elif plot:
 		_info_box.add_child(HSeparator.new())
 		_name_row(plot.name, "f%d" % plot.id)
@@ -563,7 +567,7 @@ func _route_banner() -> void:
 	box.add_child(v)
 	var kind := "Automatische Route" if game.route_mode == "auto" else ("Neue Zugroute" if game.route_mode == "zug" else "Neue Lkw-Route")
 	v.add_child(_label("%s ab %s" % [kind, w.fleet.endpoint_name(game.route_from)], false, 14))
-	v.add_child(_label("Ziel anklicken: eine Fabrik (dann Eingangs-Dock wählen) oder die Stadt.", true, 12))
+	v.add_child(_label("Ziel anklicken: eine Fabrik (dann Eingangs-Dock wählen), eine Umladestelle oder die Stadt.", true, 12))
 	var c := _center_button("Abbrechen")
 	c.pressed.connect(func() -> void: route_cancelled.emit())
 	v.add_child(c)
@@ -617,12 +621,27 @@ func _plan_card() -> void:
 		var v := VBoxContainer.new()
 		card.add_child(v)
 		var ok := String(p["error"]).is_empty()
-		var head := "%s%s" % [("Zug" if p["mode"] == "zug" else "Lkw"), ("  ·  schnellste" if ok and first_ok else "")]
+		var multi: bool = p["mode"] == RoutePlanner.MODE_MULTI
+		var head := "%s%s" % [("Umsteigen: %s" % p["vehicle"]) if multi else ("Zug" if p["mode"] == "zug" else "Lkw"), ("  ·  schnellste" if ok and first_ok else "")]
 		if ok:
 			first_ok = false
 		v.add_child(_label(head, false, 14))
 		if not ok:
 			v.add_child(_rich("[color=#%s]%s[/color]" % [UiTheme.BAD.to_html(false), p["error"]]))
+		elif multi:
+			var legs: Array = p["legs"]
+			var txt := "über [b]%s[/b]\n" % (("neue Umladestelle (%s)" % WorldSim.format_money(p["hub_cost"])) if bool(p["new_hub"]) else f.endpoint_name(p["hub"]))
+			for leg: Dictionary in legs:
+				txt += "%s: %.0f s, %d × %s%s, neu %d Abschnitte\n" % [leg["vehicle"], leg["travel_s"], leg["vehicles"], leg["vehicle"], " (Route gibt es)" if bool(leg["existing"]) else "", leg["new_count"]]
+			var mcap_ok := float(p["per_vehicle_per_min"]) >= float(p["source_per_min"]) * 0.98
+			var mcol := UiTheme.OK if mcap_ok else UiTheme.WAIT
+			txt += "Gesamt [b]%.0f s[/b] inkl. Umladen · Neu %s\n" % [p["travel_s"], WorldSim.format_money(float(p["infra_cost"]) + float(p["hub_cost"]))]
+			txt += "Fahrzeuge %s · [color=#%s]%.1f[/color] von %.1f Pal./min" % [WorldSim.format_money(p["vehicle_cost"]), mcol.to_html(false), p["per_vehicle_per_min"], p["source_per_min"]]
+			v.add_child(_rich(txt))
+			var msb := _center_button("Diesen Plan wählen")
+			msb.visible = i != sel
+			msb.pressed.connect(func() -> void: plan_selected.emit(i))
+			v.add_child(msb)
 		else:
 			var cap_ok := float(p["per_vehicle_per_min"]) * int(p["vehicles"]) >= float(p["source_per_min"]) * 0.98
 			var col := UiTheme.OK if cap_ok else UiTheme.WAIT
@@ -638,6 +657,7 @@ func _plan_card() -> void:
 	var cur: Dictionary = plans[sel]
 	if String(cur["error"]).is_empty():
 		var h := HBoxContainer.new()
+		h.visible = cur["mode"] != RoutePlanner.MODE_MULTI
 		var minus := _center_button("− %s" % cur["vehicle"])
 		minus.disabled = int(cur["vehicles"]) <= 1
 		minus.pressed.connect(func() -> void: plan_vehicles_changed.emit(-1))
@@ -868,6 +888,39 @@ static func power_text(w: WorldSim, plot: FactoryPlot) -> String:
 	if f < 0.999:
 		return "Strom  [color=#%s]gedrosselt auf %d %%[/color] (%s)  ·  %d kW" % [UiTheme.WAIT.to_html(false), roundi(f * 100.0), src, roundi(kw.y)]
 	return "Strom  [color=#%s]angeschlossen[/color] (%s)  ·  %d / %d kW" % [UiTheme.OK.to_html(false), src, roundi(kw.y), roundi(kw.x)]
+
+
+## Info for the Umladestelle on parcel [param p]: connections, yard stock, routes.
+func _hub_info(p: Vector2i) -> void:
+	var w: WorldSim = game.world
+	var h: SimHub = w.region.hubs[p]
+	var ep := {"kind": "hub", "parcel": p}
+	_info_box.add_child(HSeparator.new())
+	_name_row(h.name, "hub:%d_%d" % [p.x, p.y])
+	var ok := UiTheme.OK.to_html(false)
+	var bad := UiTheme.WAIT.to_html(false)
+	var road := w.region.site_connected(p, 1, false)
+	var rail := w.region.site_connected(p, 1, true)
+	var txt := "Strasse  [color=#%s]%s[/color]\nGleis  [color=#%s]%s[/color]\n" % [ok if road else bad, "angeschlossen" if road else "fehlt", ok if rail else bad, "angeschlossen" if rail else "fehlt"]
+	txt += "Hof  %.1f / %.0f Paletten\n" % [h.total_pallets(), h.capacity_pallets]
+	var by := h.pallets_by_product()
+	for prod: String in by:
+		txt += "   %s  %.1f Pal.\n" % [w.reg.display_name(prod), float(by[prod])]
+	txt += "Umgeschlagen  %.0f rein · %.0f raus\n" % [h.moved_in, h.moved_out]
+	var cfg: Dictionary = w.region.cfg.get("hub", {})
+	txt += "Arbeiter  %d  ·  Unterhalt %s/min" % [int(cfg.get("workers", 3)), WorldSim.format_money(float(cfg.get("upkeep_per_min", 10.0)))]
+	_info_box.add_child(_rich(txt))
+	var bar := ProgressBar.new()
+	bar.max_value = h.capacity_pallets
+	bar.value = h.total_pallets()
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(276, 12)
+	_info_box.add_child(bar)
+	_routes_here(ep, "Neue Lkw-Route von hier", "Neue Zugroute von hier")
+	var rm := _button("Umladestelle abreissen  ·  +%s" % WorldSim.format_money(w.hub_cost()))
+	rm.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rm.pressed.connect(func() -> void: hub_remove_requested.emit(p))
+	_info_box.add_child(rm)
 
 
 ## Info for the power plant on parcel [param p].

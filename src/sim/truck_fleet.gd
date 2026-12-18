@@ -9,6 +9,7 @@ extends RefCounted
 ##   {"kind": "mine", "parcel": Vector2i}
 ##   {"kind": "dock", "plot": int, "dock": int}
 ##   {"kind": "city", "id": town id}
+##   {"kind": "hub", "parcel": Vector2i}   (Umladestelle: target of one route, start of the next)
 
 const STATES := {
 	"laden": "lädt an der Quelle",
@@ -88,6 +89,9 @@ static func site_key(ep: Dictionary) -> String:
 			return "mine:%d_%d" % [p.x, p.y]
 		"dock":
 			return "f%d" % int(ep["plot"])
+		"hub":
+			var hp: Vector2i = ep["parcel"]
+			return "hub:%d_%d" % [hp.x, hp.y]
 	return "stadt%d" % int(ep.get("id", 0))
 
 
@@ -114,6 +118,9 @@ func endpoint_site(ep: Dictionary) -> Array:
 			return [reg.site_parcel(plot.id), world.economy.hall_span(plot.size_id)]
 		"city":
 			return reg.city_site(int(ep.get("id", 0)))
+		"hub":
+			var hp: Vector2i = ep["parcel"]
+			return [hp, 1 if reg.hubs.has(hp) else 0]
 	return [Vector2i.ZERO, 0]
 
 
@@ -139,6 +146,9 @@ func endpoint_name(ep: Dictionary) -> String:
 		"city":
 			var c := world.city_by_id(int(ep.get("id", 0)))
 			return c.name if c else "Stadt"
+		"hub":
+			var h: SimHub = world.region.hubs.get(ep["parcel"])
+			return h.name if h else "Umladestelle (weg)"
 	return "?"
 
 
@@ -166,7 +176,7 @@ func route_error(from: Dictionary, to: Dictionary, mode: String = MODE_TRUCK) ->
 
 ## Like [method route_error] but only about the two ends and duplicates, not
 ## about roads or rails: what the route planner checks before it plans the way.
-func endpoint_error(from: Dictionary, to: Dictionary, mode: String = MODE_TRUCK) -> String:
+func endpoint_error(from: Dictionary, to: Dictionary, mode: String = MODE_TRUCK, check_duplicate: bool = true) -> String:
 	if mode == MODE_TRAIN and train_cfg.is_empty():
 		return "Keine Züge in diesem Spiel"
 	match String(from.get("kind", "")):
@@ -177,8 +187,11 @@ func endpoint_error(from: Dictionary, to: Dictionary, mode: String = MODE_TRUCK)
 			var d := _dock(from)
 			if d == null or d.is_input or d.vertical:
 				return "Start muss ein Ausgangs-Dock sein"
+		"hub":
+			if not world.region.hubs.has(from["parcel"]):
+				return "Keine Umladestelle"
 		_:
-			return "Start muss eine Förderanlage oder ein Ausgangs-Dock sein"
+			return "Start muss eine Förderanlage, ein Ausgangs-Dock oder eine Umladestelle sein"
 	match String(to.get("kind", "")):
 		"dock":
 			var d := _dock(to)
@@ -189,10 +202,17 @@ func endpoint_error(from: Dictionary, to: Dictionary, mode: String = MODE_TRUCK)
 		"city":
 			if world.city_by_id(int(to.get("id", 0))) == null:
 				return "Keine Stadt"
+		"hub":
+			if not world.region.hubs.has(to["parcel"]):
+				return "Keine Umladestelle"
+			if from == to:
+				return "Start und Ziel sind dieselbe Umladestelle"
 		_:
-			return "Ziel muss ein Eingangs-Dock oder die Stadt sein"
+			return "Ziel muss ein Eingangs-Dock, eine Umladestelle oder die Stadt sein"
 	var rail := mode == MODE_TRAIN
 	for r in routes:
+		if not check_duplicate:
+			break
 		if r["from"] == from and r["to"] == to and mode_of(r) == mode:
 			return "Diese Route gibt es schon: dort %s dazukaufen" % ("Züge" if rail else "Lkw")
 	return ""
@@ -265,6 +285,14 @@ func remove_route(r: Dictionary) -> void:
 	_mark_docks()
 
 
+## The route from [param from] to [param to] of [param mode] ({} when none).
+func find_route(from: Dictionary, to: Dictionary, mode: String) -> Dictionary:
+	for r in routes:
+		if r["from"] == from and r["to"] == to and mode_of(r) == mode:
+			return r
+	return {}
+
+
 ## The route truck [param truck_id] drives ({} when none).
 func route_of_truck(truck_id: int) -> Dictionary:
 	for r in routes:
@@ -331,7 +359,11 @@ func capacity_per_min(r: Dictionary) -> float:
 ## Pallets per minute the source of [param r] gives (a mine's rate; for a dock
 ## what it loaded lately).
 func source_per_min(r: Dictionary) -> float:
+	if r.has("source_override"):
+		return float(r["source_override"])
 	var from: Dictionary = r["from"]
+	if String(from["kind"]) == "hub":
+		return inflow_per_min(from)
 	if String(from["kind"]) == "mine":
 		var m: SimMine = world.region.mines.get(from["parcel"])
 		return m.rate_per_min / world.per_pallet(m.product) if m else 0.0
@@ -345,9 +377,22 @@ func source_per_min(r: Dictionary) -> float:
 	return units
 
 
+## Pallets per minute that routes bring into Umladestelle [param hub_ep] (what
+## a route leaving it will have to carry on).
+func inflow_per_min(hub_ep: Dictionary) -> float:
+	var sum := 0.0
+	for q in routes:
+		if q["to"] == hub_ep:
+			sum += (q["meter"] as RateMeter).per_minute(world.time)
+	return sum
+
+
 ## What the trucks of [param r] carry (product name, or "" for mixed / unknown).
 func route_product(r: Dictionary) -> String:
 	var from: Dictionary = r["from"]
+	if String(from["kind"]) == "hub":
+		var h: SimHub = world.region.hubs.get(from["parcel"])
+		return String(h.stock.keys()[0]) if h != null and h.stock.size() == 1 else ""
 	if String(from["kind"]) == "mine":
 		var m: SimMine = world.region.mines.get(from["parcel"])
 		return m.product if m else ""
@@ -447,6 +492,16 @@ func _load(r: Dictionary, t: Dictionary) -> void:
 			cargo[-1]["n"] = float(cargo[-1]["n"]) + got
 			t["units"] = float(t["units"]) + got / world.per_pallet(m.product)
 		return
+	if String(from["kind"]) == "hub":
+		var h: SimHub = world.region.hubs.get(from["parcel"])
+		if h == null:
+			return
+		var cargo_h: Array = t["cargo"]
+		for pr: Array in h.take(room):
+			var prod := String(pr[0])
+			cargo_h.append({"p": prod, "n": float(pr[1]), "pal": false, "bulk": true})
+			t["units"] = float(t["units"]) + float(pr[1]) / world.per_pallet(prod)
+		return
 	var d := _dock(from)
 	if d == null:
 		return
@@ -476,6 +531,24 @@ func _unload(r: Dictionary, t: Dictionary) -> void:
 				r["moved"] = float(r["moved"]) + float(res[0])
 				it["n"] = float(it["n"]) - float(res[0])
 				t["units"] = maxf(0.0, float(t["units"]) - float(res[0]) / world.per_pallet(String(it["p"])))
+			if float(it["n"]) <= 0.001:
+				cargo.remove_at(i)
+			else:
+				i += 1
+		return
+	if String(to["kind"]) == "hub":
+		var h: SimHub = world.region.hubs.get(to["parcel"])
+		if h == null:
+			return
+		var i := 0
+		while i < cargo.size():
+			var it: Dictionary = cargo[i]
+			var prod := String(it["p"])
+			var got := h.deposit(prod, float(it["n"]))
+			if got > 0.0:
+				it["n"] = float(it["n"]) - got
+				r["moved"] = float(r["moved"]) + got
+				t["units"] = maxf(0.0, float(t["units"]) - got / world.per_pallet(prod))
 			if float(it["n"]) <= 0.001:
 				cargo.remove_at(i)
 			else:
@@ -559,7 +632,7 @@ func _ep_from_save(d: Dictionary) -> Dictionary:
 	match out["kind"]:
 		"city":
 			out["id"] = int(d.get("id", 0))
-		"mine":
+		"mine", "hub":
 			out["parcel"] = Vector2i(int(d["parcel"][0]), int(d["parcel"][1]))
 		"dock":
 			out["plot"] = int(d["plot"])

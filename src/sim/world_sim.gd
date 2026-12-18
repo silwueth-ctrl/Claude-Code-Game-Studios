@@ -372,6 +372,8 @@ func running_costs() -> Dictionary:
 		out["unterhalt"] += economy.plot_upkeep(p)
 	out["lohn"] += region.mines.size() * economy.mine_wages()
 	out["unterhalt"] += region.mines.size() * float(region.cfg.get("mine", {}).get("upkeep_per_min", 15.0))
+	out["lohn"] += region.hubs.size() * float(region.cfg.get("hub", {}).get("workers", 3)) * float(economy.cfg.get("wage_per_worker_min", 6.0))
+	out["unterhalt"] += region.hubs.size() * float(region.cfg.get("hub", {}).get("upkeep_per_min", 10.0))
 	out["unterhalt"] += region.roads.size() * float(region.cfg.get("road", {}).get("upkeep_per_min", 0.5))
 	out["unterhalt"] += region.rails.size() * float(region.cfg.get("rail", {}).get("upkeep_per_min", 1.0))
 	if fleet != null:
@@ -551,6 +553,8 @@ func _unique_name(base: String) -> String:
 	if region != null:
 		for mm: SimMine in region.mines.values():
 			taken[mm.name] = true
+		for hb: SimHub in region.hubs.values():
+			taken[hb.name] = true
 		for pd: Dictionary in region.plants.values():
 			taken[String(pd["name"])] = true
 	if not taken.has(base):
@@ -585,6 +589,12 @@ func rename_site(key: String, new_name: String) -> String:
 		if not region.plants.has(q):
 			return "Kraftwerk nicht gefunden"
 		region.plants[q]["name"] = n
+	elif key.begins_with("hub:") and region != null:
+		var hxy := key.substr(4).split("_")
+		var hb: SimHub = region.hubs.get(Vector2i(int(hxy[0]), int(hxy[1])))
+		if hb == null:
+			return "Umladestelle nicht gefunden"
+		hb.name = n
 	else:
 		return "Kann nicht umbenannt werden"
 	plots_changed.emit()
@@ -600,6 +610,10 @@ func site_name(key: String) -> String:
 		var xy := key.substr(5).split("_")
 		var m: SimMine = region.mines.get(Vector2i(int(xy[0]), int(xy[1])))
 		return m.name if m else "Förderanlage (weg)"
+	if key.begins_with("hub:") and region != null:
+		var hxy := key.substr(4).split("_")
+		var hb: SimHub = region.hubs.get(Vector2i(int(hxy[0]), int(hxy[1])))
+		return hb.name if hb else "Umladestelle (weg)"
 	if key.begins_with("kw:") and region != null:
 		var xy := key.substr(3).split("_")
 		var pd: Dictionary = region.plants.get(Vector2i(int(xy[0]), int(xy[1])), {})
@@ -743,6 +757,52 @@ func remove_power_line(seg: Vector3i) -> String:
 		return "Hier ist keine Stromleitung"
 	region.power_lines.erase(seg)
 	_spend(-grid.line_cost(), "bau")
+	plots_changed.emit()
+	return ""
+
+
+## Price of a Umladestelle.
+func hub_cost() -> float:
+	return float(region.cfg.get("hub", {}).get("cost", 40000.0))
+
+
+## Builds a Umladestelle on own parcel [param p].
+func build_hub(p: Vector2i) -> String:
+	var err := region.hub_error(p)
+	if not err.is_empty():
+		return err
+	if not _free() and money < hub_cost():
+		return "Nicht genug Geld (%s benötigt)" % format_money(hub_cost())
+	restore_hub(p)
+	_spend(hub_cost(), "bau")
+	plots_changed.emit()
+	return ""
+
+
+## Puts a Umladestelle on [param p] without checks or cost (loading).
+func restore_hub(p: Vector2i, hub_name: String = "") -> SimHub:
+	var cfg: Dictionary = region.cfg.get("hub", {})
+	var h := SimHub.new(p, float(cfg.get("capacity_pallets", 40)), per_pallet)
+	h.name = hub_name if not hub_name.is_empty() else _unique_name(String(cfg.get("name", "Umladestelle")))
+	region.hubs[p] = h
+	return h
+
+
+## A Umladestelle that is not registered anywhere (the route planner puts it
+## on the map for a moment to plan over it).
+func restore_hub_detached(p: Vector2i) -> SimHub:
+	var cfg: Dictionary = region.cfg.get("hub", {})
+	return SimHub.new(p, float(cfg.get("capacity_pallets", 40)), per_pallet)
+
+
+## Tears down the Umladestelle on [param p] and refunds it (its stock is lost);
+## routes that start or end there are removed.
+func remove_hub(p: Vector2i) -> String:
+	if not region.hubs.has(p):
+		return "Keine Umladestelle"
+	region.hubs.erase(p)
+	fleet.prune()
+	_spend(-hub_cost(), "bau")
 	plots_changed.emit()
 	return ""
 
@@ -981,6 +1041,7 @@ func asset_values() -> Dictionary:
 	for c: Vector2i in region.owned:
 		out["land"] += region.price(c)
 	out["foerderanlagen"] = region.mines.size() * float(region.cfg.get("mine", {}).get("cost", 15000.0))
+	out["umladestellen"] = region.hubs.size() * hub_cost()
 	out["strassen"] = region.roads.size() * road_cost()
 	out["gleise"] = region.rails.size() * rail_cost()
 	if grid != null:

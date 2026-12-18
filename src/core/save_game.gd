@@ -48,7 +48,10 @@ static func capture(world: WorldSim) -> Dictionary:
 		var plants := []
 		for q: Vector2i in world.region.plants:
 			plants.append([q.x, q.y, String(world.region.plants[q]["type"]), String(world.region.plants[q]["name"])])
-		out["region"] = {"owned": owned, "sites": sites, "mines": mines, "roads": roads, "rails": rails, "power_lines": lines, "plants": plants, "economy": world.economy.to_dict(),
+		var hubs := []
+		for hb: SimHub in world.region.hubs.values():
+			hubs.append({"x": hb.parcel.x, "y": hb.parcel.y, "name": hb.name, "stock": hb.stock.duplicate(), "in": hb.moved_in, "out": hb.moved_out})
+		out["region"] = {"hubs": hubs, "owned": owned, "sites": sites, "mines": mines, "roads": roads, "rails": rails, "power_lines": lines, "plants": plants, "economy": world.economy.to_dict(),
 			"routes": world.fleet.to_list(), "known": world.region.known.keys().map(func(q: Vector2i) -> Array: return [q.x, q.y]), "scouts": world.scouts.to_list(), "city": world.cities[0].to_dict() if not world.cities.is_empty() else {}, "cities": world.cities.map(func(c: SimCity) -> Dictionary: return c.to_dict())}
 	for p: FactoryPlot in world.plots:
 		var e := {
@@ -107,6 +110,12 @@ static func apply(world: WorldSim, data: Dictionary) -> String:
 				world.restore_plant(Vector2i(int(q[0]), int(q[1])), String(q[2]), String(q[3]))
 	world.time = float(data.get("time", 0.0))
 	if data.has("region"):
+		for e: Dictionary in data["region"].get("hubs", []):
+			var hb := world.restore_hub(Vector2i(int(e["x"]), int(e["y"])), String(e.get("name", "")))
+			for prod: String in e.get("stock", {}):
+				hb.stock[prod] = float(e["stock"][prod])
+			hb.moved_in = float(e.get("in", 0.0))
+			hb.moved_out = float(e.get("out", 0.0))
 		for q: Array in data["region"].get("mines", []):
 			var mp := Vector2i(int(q[0]), int(q[1]))
 			if world.region.deposits.has(mp):
