@@ -1,8 +1,12 @@
 class_name WorldSim
 extends RefCounted
-## The Phase-0 test area: several factory plots, money, game speed and debug
+## The game world: several factory plots, money, game speed and debug
 ## flags. Steps every plot with a fixed time step. Exit docks can be coupled
 ## to entry docks of other plots; goods then travel across directly.
+## Two kinds: the Phase-0 test area (plots side by side, no running costs)
+## and the Phase-1 region (see [method start_region]): a map of parcels
+## that are bought, factories stand on own parcels, and wages, upkeep and
+## interest run against the account ([Economy]).
 
 signal plots_changed
 signal money_changed(value: float)
@@ -29,6 +33,10 @@ var blueprints := BlueprintStore.new("")  ## main replaces it with the file-back
 var links: Array[Dictionary] = []   ## {"from": [plot_id, dock_id], "to": [plot_id, dock_id]}
 var _travel_s: float
 var _link_cap: int
+var region: RegionMap = null   ## Phase 1 map; null in the test area
+var economy: Economy = null    ## Phase 1 account; null in the test area
+var time := 0.0                ## game seconds since start (world clock)
+var _cost_acc := 0.0
 
 
 func _init(registry: DataRegistry) -> void:
@@ -66,6 +74,9 @@ func right_edge() -> int:
 
 ## Removes every plot and coupling (before loading a save).
 func reset() -> void:
+	region = null
+	economy = null
+	time = 0.0
 	plots.clear()
 	links.clear()
 	_next_plot_id = 1
@@ -127,8 +138,7 @@ func build(plot: FactoryPlot, def_id: String, local: Vector2i, rotation: int) ->
 			return err
 	elif plot.sim.place(def_id, local, rotation) < 0:
 		return "Platzieren fehlgeschlagen"
-	if not _free():
-		_set_money(money - cost)
+	_spend(cost, "bau")
 	return ""
 
 
@@ -145,8 +155,7 @@ func upgrade(plot: FactoryPlot, machine_id: int) -> String:
 	if not _free() and money < cost:
 		return "Nicht genug Geld (%s benötigt)" % format_money(cost)
 	plot.sim.set_machine_tier(machine_id, m.tier + 1)
-	if not _free():
-		_set_money(money - cost)
+	_spend(cost, "bau")
 	return ""
 
 
@@ -164,8 +173,7 @@ func demolish(plot: FactoryPlot, local: Vector2i) -> String:
 	var v := plot.vertical_at(plot.current_floor, local)
 	if not v.is_empty() and not plot.sim.pipes.has(local):
 		var vid := plot.remove_vertical(v)
-		if not _free():
-			_set_money(money + cost_of(vid) * float(reg.bal("refund_factor", "", 1.0)))
+		_spend(-cost_of(vid) * float(reg.bal("refund_factor", "", 1.0)), "bau")
 		return vid
 	var m := plot.sim.machine_at(local)
 	var refund := invested(m) if m != null else 0.0
@@ -175,8 +183,8 @@ func demolish(plot: FactoryPlot, local: Vector2i) -> String:
 	var removed := plot.sim.remove_at(local)
 	if m == null and not removed.is_empty():
 		refund = cost_of(removed)
-	if not removed.is_empty() and removed != FactorySim.SPAWNBOX_ID and not _free():
-		_set_money(money + refund * float(reg.bal("refund_factor", "", 1.0)))
+	if not removed.is_empty() and removed != FactorySim.SPAWNBOX_ID:
+		_spend(-refund * float(reg.bal("refund_factor", "", 1.0)), "bau")
 	return removed
 
 
@@ -199,8 +207,7 @@ func add_floor(plot: FactoryPlot, office: bool = false) -> String:
 		return err
 	if office:
 		OfficeLayout.furnish(plot.floors[-1])
-	if not _free():
-		_set_money(money - cost)
+	_spend(cost, "bau")
 	plots_changed.emit()
 	return ""
 
@@ -211,8 +218,7 @@ func remove_top_floor(plot: FactoryPlot) -> String:
 	var err := plot.remove_top_floor()
 	if not err.is_empty():
 		return err
-	if not _free():
-		_set_money(money + floor_cost(plot, office) * float(reg.bal("refund_factor", "", 1.0)))
+	_spend(-floor_cost(plot, office) * float(reg.bal("refund_factor", "", 1.0)), "bau")
 	plots_changed.emit()
 	return ""
 
@@ -306,10 +312,146 @@ func place_blueprint(layout: Dictionary, err: Array[String]) -> FactoryPlot:
 	var e := Blueprint.build_into(plot, layout)
 	if not e.is_empty():
 		err.append(e)
-	if not _free():
-		_set_money(money - total)
+	_spend(total, "bau")
 	plots_changed.emit()
 	return plot
+
+
+## Region: wages and upkeep of every live factory and interest on debt for
+## [param dt] game seconds.
+func _charge_running_costs(dt: float) -> void:
+	var wages := 0.0
+	var upkeep := 0.0
+	for p in plots:
+		if p.edit_mode:
+			continue
+		wages += economy.plot_wages(p)
+		upkeep += economy.plot_upkeep(p)
+	var f := dt / 60.0
+	var interest := economy.interest(money)
+	for pair: Array in [["lohn", wages], ["unterhalt", upkeep], ["zinsen", interest]]:
+		var amount := float(pair[1]) * f
+		if amount > 0.0 and not infinite_money:
+			_set_money(money - amount)
+			economy.book(String(pair[0]), -amount, time)
+
+
+## Running costs per minute right now: {"lohn", "unterhalt", "zinsen", "summe"}.
+func running_costs() -> Dictionary:
+	var out := {"lohn": 0.0, "unterhalt": 0.0, "zinsen": 0.0}
+	if economy == null:
+		out["summe"] = 0.0
+		return out
+	for p in plots:
+		if p.edit_mode:
+			continue
+		out["lohn"] += economy.plot_wages(p)
+		out["unterhalt"] += economy.plot_upkeep(p)
+	out["zinsen"] = economy.interest(money)
+	out["summe"] = float(out["lohn"]) + float(out["unterhalt"]) + float(out["zinsen"])
+	return out
+
+
+# --- Phase 1: region ---------------------------------------------------------
+
+## Starts a fresh Phase-1 region from region.json: empty map, no plots,
+## start money of the region.
+func start_region() -> void:
+	reset()
+	region = RegionMap.new(reg.region)
+	economy = Economy.new(reg, reg.region)
+	time = 0.0
+	_set_money(float(reg.region.get("start_money", 250000.0)))
+	plots_changed.emit()
+
+
+func is_region() -> bool:
+	return region != null
+
+
+## Buys parcel [param p]. Returns "" or an error text.
+func buy_parcel(p: Vector2i) -> String:
+	var err := region.buy_error(p)
+	if not err.is_empty():
+		return err
+	var cost := region.price(p)
+	if not _free() and money < cost:
+		return "Nicht genug Geld (%s benötigt)" % format_money(cost)
+	region.owned[p] = true
+	_spend(cost, "land")
+	plots_changed.emit()
+	return ""
+
+
+## Sells an empty own parcel back. Returns "" or an error text.
+func sell_parcel(p: Vector2i) -> String:
+	var err := region.sell_error(p)
+	if not err.is_empty():
+		return err
+	region.owned.erase(p)
+	_spend(-region.price(p) * float(region.cfg.get("land", {}).get("sell_back_factor", 1.0)), "land")
+	plots_changed.emit()
+	return ""
+
+
+## Why a factory of [param size_id] cannot go on parcel [param p], or "".
+func factory_error(p: Vector2i, size_id: String) -> String:
+	if not reg.plot_sizes.has(size_id):
+		return "Unbekannte Grösse"
+	return region.site_error(p, economy.hall_span(size_id))
+
+
+## Builds an empty factory hall of [param size_id] on own parcel(s) at
+## [param p] (top-left). Returns the plot, or null with [param err] filled.
+func build_factory(p: Vector2i, size_id: String, err: Array[String], extra_cost: float = 0.0) -> FactoryPlot:
+	var e := factory_error(p, size_id)
+	if not e.is_empty():
+		err.append(e)
+		return null
+	var cost := economy.hall_cost(size_id) + extra_cost
+	if not _free() and money < cost:
+		err.append("Nicht genug Geld (%s benötigt)" % format_money(cost))
+		return null
+	var ps: Dictionary = reg.plot_sizes[size_id]
+	var span := economy.hall_span(size_id)
+	var plot := add_plot(size_id, region.plot_origin(p, span, Vector2i(int(ps["size"][0]), int(ps["size"][1]))))
+	region.set_site(p, span, plot.id)
+	_spend(economy.hall_cost(size_id), "bau")
+	plots_changed.emit()
+	return plot
+
+
+## Places a blueprint as a new factory on own parcel(s) at [param p].
+func place_blueprint_at(p: Vector2i, layout: Dictionary, err: Array[String]) -> FactoryPlot:
+	var size_id := String(layout.get("size_id", ""))
+	var inside := Blueprint.cost(reg, layout)
+	var plot := build_factory(p, size_id, err, inside)
+	if plot == null:
+		return null
+	plot.name = "%s (%s)" % [plot.name, layout.get("name", "Blueprint")]
+	var e := Blueprint.build_into(plot, layout)
+	if not e.is_empty():
+		err.append(e)
+	_spend(inside, "bau")
+	plots_changed.emit()
+	return plot
+
+
+## Tears down an empty factory and refunds the hall. Returns "" or an error.
+func remove_factory(plot: FactoryPlot) -> String:
+	for f: FactorySim in plot.floors:
+		if not f.occupancy.is_empty() or not f.pipes.is_empty():
+			return "Erst alles in der Fabrik abreissen"
+	if plot.floors.size() > 1:
+		return "Erst die Stockwerke abreissen"
+	for d: SimDock in plot.ground().docks.values():
+		unlink_dock(plot, d.id)
+	plots.erase(plot)
+	if region != null:
+		region.clear_site(plot.id)
+		_spend(-economy.hall_cost(plot.size_id), "bau")
+	plots_changed.emit()
+	return ""
 
 
 func _free() -> bool:
@@ -362,7 +504,19 @@ func sell_pallets(plot: FactoryPlot, product: String, count: int = -1, floor_idx
 	if sold > 0:
 		_set_money(money + earned)
 		trader_income += earned
+		if economy != null:
+			economy.book("haendler", earned, time)
 	return [sold, earned]
+
+
+## Pays [param amount] (negative = refund) unless building is free; books
+## it under [param category] in the region.
+func _spend(amount: float, category: String) -> void:
+	if _free() or amount == 0.0:
+		return
+	_set_money(money - amount)
+	if economy != null:
+		economy.book(category, -amount, time)
 
 
 func _set_money(v: float) -> void:
@@ -388,6 +542,13 @@ func tick(real_dt: float) -> void:
 
 ## Advances all running plots by [param dt] game seconds.
 func advance(dt: float) -> void:
+	time += dt
+	if economy != null:
+		_cost_acc += dt
+		var tick := float(economy.cfg.get("cost_tick_s", 1.0))
+		if _cost_acc >= tick:
+			_charge_running_costs(_cost_acc)
+			_cost_acc = 0.0
 	for p in plots:
 		if not p.edit_mode:
 			p.step(dt)

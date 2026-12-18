@@ -22,7 +22,16 @@ static func capture(world: WorldSim) -> Dictionary:
 		"next_plot_id": world.next_plot_id(),
 		"plots": [],
 		"links": [],
+		"time": world.time,
 	}
+	if world.region != null:
+		var owned := []
+		for q: Vector2i in world.region.owned:
+			owned.append([q.x, q.y])
+		var sites := []
+		for q: Vector2i in world.region.sites:
+			sites.append([q.x, q.y, int(world.region.sites[q])])
+		out["region"] = {"owned": owned, "sites": sites, "economy": world.economy.to_dict()}
 	for p: FactoryPlot in world.plots:
 		var e := {
 			"id": p.id, "name": p.name, "size_id": p.size_id,
@@ -53,6 +62,16 @@ static func apply(world: WorldSim, data: Dictionary) -> String:
 	world.freebuild = bool(data.get("freebuild", false))
 	world.infinite_money = bool(data.get("infinite_money", false))
 	world.unlock_all = bool(data.get("unlock_all", false))
+	if data.has("region"):
+		var rd: Dictionary = data["region"]
+		world.region = RegionMap.new(world.reg.region)
+		world.economy = Economy.new(world.reg, world.reg.region)
+		world.economy.from_dict(rd.get("economy", {}))
+		for q: Array in rd.get("owned", []):
+			world.region.owned[Vector2i(int(q[0]), int(q[1]))] = true
+		for q: Array in rd.get("sites", []):
+			world.region.sites[Vector2i(int(q[0]), int(q[1]))] = int(q[2])
+	world.time = float(data.get("time", 0.0))
 	world.set_money(float(data.get("money", 0.0)))
 	var first_err := ""
 	for e: Dictionary in data.get("plots", []):

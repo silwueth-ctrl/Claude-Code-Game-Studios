@@ -28,6 +28,8 @@ signal floor_add_requested(office: bool)
 signal floor_remove_requested
 signal vertical_dir_chosen(cell: Vector2i, up: bool)
 signal sell_requested(product: String, count: int, floor_idx: int, rack_id: int)
+signal map_requested
+signal finance_toggled(on: bool)
 
 var game: Node   ## Main; read-only access to world, current plot, selection, tool
 var _root: Control
@@ -91,6 +93,12 @@ var _card_owner: Control
 var _live_note: PanelContainer
 var _help_panel: PanelContainer
 var _roof_btn: Button
+var _factory_panels: Array[Control] = []   ## hidden on the region map
+var _add_btn: MenuButton
+var _map_btn: Button
+var _finance_btn: Button
+var _costs_lbl: Label
+var map_mode := false                     ## region map shown instead of a factory
 
 
 func setup(g: Node) -> void:
@@ -211,8 +219,14 @@ func _build_top_bar() -> void:
 	_plot_select.custom_minimum_size.x = 150
 	_plot_select.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_plot_select.item_selected.connect(func(i: int) -> void: plot_chosen.emit(i))
+	_map_btn = _button("◂ Karte")
+	_map_btn.tooltip_text = "Zurück zur Karte der Region (M)"
+	_map_btn.pressed.connect(func() -> void: map_requested.emit())
+	_map_btn.visible = false
+	h.add_child(_map_btn)
 	h.add_child(_plot_select)
 	var add := MenuButton.new()
+	_add_btn = add
 	add.text = "+ Fabrik"
 	add.flat = false
 	add.focus_mode = Control.FOCUS_NONE
@@ -245,6 +259,19 @@ func _build_top_bar() -> void:
 	_money_lbl.add_theme_font_override("font", UiTheme.mono())
 	_money_lbl.add_theme_color_override("font_color", UiTheme.OK)
 	h.add_child(_money_lbl)
+	_costs_lbl = Label.new()
+	_costs_lbl.add_theme_font_override("font", UiTheme.mono())
+	_costs_lbl.add_theme_color_override("font_color", UiTheme.BAD)
+	_costs_lbl.add_theme_font_size_override("font_size", 13)
+	_costs_lbl.tooltip_text = "Laufende Kosten pro Minute (Löhne, Unterhalt, Zinsen) aller Fabriken im Live-Modus"
+	_costs_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	_costs_lbl.visible = false
+	h.add_child(_costs_lbl)
+	_finance_btn = _button("Konto", true)
+	_finance_btn.tooltip_text = "Einnahmen und Ausgaben nach Art (K)"
+	_finance_btn.toggled.connect(func(on: bool) -> void: finance_toggled.emit(on))
+	_finance_btn.visible = false
+	h.add_child(_finance_btn)
 	_trader_btn = _button("Händler", true)
 	_trader_btn.tooltip_text = "Paletten aus dem Lager an einen Händler verkaufen (80 % vom festen Preis). Hilft, wenn das Lager voll ist."
 	_trader_btn.toggled.connect(func(on: bool) -> void:
@@ -286,6 +313,7 @@ func _fill_add_menu(pm: PopupMenu) -> void:
 
 func _build_build_menu() -> void:
 	var p := _panel(_root)
+	_factory_panels.append(p)
 	p.anchor_bottom = 1.0
 	p.offset_left = 12
 	p.offset_top = 12
@@ -802,6 +830,8 @@ func _refresh_trader() -> void:
 		return
 	var w: WorldSim = game.world
 	var plot: FactoryPlot = game.current_plot
+	if plot == null:
+		return
 	var stock: Dictionary = w.sellable_pallets(plot)
 	var sig := "%d|%s|%s" % [plot.id, str(stock), WorldSim.format_money(w.trader_income)]
 	if sig == _trader_sig:
@@ -1019,6 +1049,7 @@ func _refresh_floor_panel(plot: FactoryPlot) -> void:
 
 func _build_info_panel() -> void:
 	var p := _panel(_root)
+	_factory_panels.append(p)
 	p.anchor_left = 1.0
 	p.anchor_right = 1.0
 	p.offset_left = -332
@@ -1192,6 +1223,19 @@ func toast(text: String) -> void:
 	_toast_t = 2.5
 
 
+## Shows the region map (true) or a factory (false): factory-only panels
+## are hidden on the map.
+func set_map_mode(on: bool) -> void:
+	map_mode = on
+	refresh()
+
+
+## Keeps the "Konto" button in step with the finance panel.
+func set_finance_pressed(on: bool) -> void:
+	if _finance_btn:
+		_finance_btn.set_pressed_no_signal(on)
+
+
 func rebuild_plot_list() -> void:
 	_plot_select.clear()
 	for p: FactoryPlot in game.world.plots:
@@ -1248,7 +1292,26 @@ func refresh() -> void:
 		b.disabled = plot == null or (not plot.edit_mode and k.begins_with("build"))
 	_live_note.visible = plot != null and not plot.edit_mode
 	_roof_btn.set_pressed_no_signal(PlotView.show_roof)
-	if plot:
+	var region := w.is_region()
+	_map_btn.visible = region and not map_mode
+	_add_btn.visible = not region
+	_plot_select.visible = not region or not map_mode
+	_mode_btn.visible = plot != null and not map_mode
+	_finance_btn.visible = region
+	_costs_lbl.visible = region
+	if region:
+		var rc: Dictionary = w.running_costs()
+		var sum := float(rc["summe"])
+		_costs_lbl.text = ("−%s/min" % WorldSim.format_money(sum)) if sum >= 0.5 else "0 $/min"
+	_trader_btn.visible = not map_mode
+	_roof_btn.visible = not map_mode
+	_hint.text = "M Fabrik/Karte  ·  K Konto  ·  Rechtsklick bricht ab  ·  Mitteltaste drehen" if map_mode else ("H Tastenhilfe  ·  Tab Live/Edit  ·  R drehen  ·  Rechtsklick abreissen" + ("  ·  M Karte" if region else ""))
+	for fp in _factory_panels:
+		fp.visible = not map_mode
+	for fb: Control in [_floor_up, _floor_down, _floor_add, _floor_remove, _floor_lbl]:
+		if fb:
+			fb.visible = not map_mode
+	if plot and not map_mode:
 		_refresh_floor_panel(plot)
 	_refresh_info()
 
@@ -1483,7 +1546,7 @@ func _refresh_info() -> void:
 		for fl: FactorySim in plot.floors:
 			pw += fl.power_kw()
 		if pw.x > 0.0:
-			t += "\n[b]Strom[/b]  %.0f kW jetzt / %.0f kW wenn alle arbeiten\n[color={DIM}]Testareal: automatisch angeschlossen.[/color]\n" % [pw.y, pw.x]
+			t += "\n[b]Strom[/b]  %.0f kW jetzt / %.0f kW wenn alle arbeiten\n[color={DIM}]%s[/color]\n" % [pw.y, pw.x, "Vorerst automatisch angeschlossen (Stromnetz kommt später)." if game.world.is_region() else "Testareal: automatisch angeschlossen."]
 		t += _warehouse_text(plot, now)
 		if plot.sim.office:
 			t += "\n[color={DIM}]Büro-Stockwerk: nur Einrichtung, keine Produktion. Deko-Teile lassen sich verschieben (abreissen und neu setzen).[/color]"

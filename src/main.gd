@@ -1,6 +1,9 @@
 extends Node3D
-## Phase-0 test area: wires data, simulation, 3D view, input and UI together.
-## Owns the current tool, selection and the placement ghost.
+## Wires data, simulation, 3D view, input and UI together. Owns the current
+## tool, selection and the placement ghost. Two kinds of game: the Phase-0
+## test area and the Phase-1 region (map of parcels, account, factories on
+## own land). In the region the camera is either on the map (map_mode) or
+## inside one factory, which then works exactly like in the test area.
 ##
 ## Command-line options after "--" (for tests and screenshots):
 ##   --demo[=name]     build an example (stahl, pc, oel, kette, lager, stockwerke, musterhalle) in the first plot;
@@ -22,6 +25,16 @@ extends Node3D
 ##   --settings        open the settings menu
 ##   --trader          open the trader list (Händler)
 ##   --floor=<n>       show and edit floor n of the current plot (0 = EG)
+##   --region          start a new game in the Phase-1 region (map)
+##   --buy=<x,y>       region: buy parcel x,y (repeatable)
+##   --factory=<x,y,size>  region: build a factory hall on own parcel x,y
+##   --enter=<x,y>     region: go into the factory on parcel x,y
+##   --map             region: back to the map
+##   --mapselect=<x,y> region: select parcel x,y on the map
+##   --maptool=<tool>  region: map tool (buy, factory:mittel, ...); ghost at the selected parcel
+##   --mapfocus=<x,y,d> region: camera on parcel x,y from distance d
+##   --finance         open the account panel ("Konto")
+##   --startmenu       show the start screen even with other options
 
 const CELL := VisualFactory.CELL
 
@@ -56,6 +69,15 @@ var problems := Problems.new()
 var _sun: DirectionalLight3D
 var _scan_t := 0.0
 var _delivered_seen: Dictionary = {}   ## "plot|product" already delivered once
+var map_mode := false                  ## region: the map is shown, not a factory
+var map_tool := "select"               ## "select", "buy", "factory:<size>", "bp:<name>"
+var map_selection := Vector2i(-1, -1)  ## chosen parcel on the map
+var _region_view: RegionView
+var _map_hud: MapHud
+var _ground: MeshInstance3D
+var _last_click_ms := 0
+var _last_click_parcel := Vector2i(-9, -9)
+var _forced_map_hover := false
 
 
 func _ready() -> void:
@@ -91,6 +113,14 @@ func _ready() -> void:
 	_focus_plot(current_plot)
 	apply_settings()
 	_apply_cmdline()
+	var args := OS.get_cmdline_user_args()
+	# Start screen only when the game itself starts (not inside a test script).
+	if (args.is_empty() and get_tree().current_scene == self) or args.has("--startmenu"):
+		var sm := StartMenu.new()
+		add_child(sm)
+		sm.setup(SaveGame.exists(save_path))
+		sm.region_chosen.connect(start_region)
+		sm.load_chosen.connect(func() -> void: _hud.toast(load_game()))
 
 
 func _build_environment() -> void:
@@ -130,6 +160,7 @@ func _build_environment() -> void:
 	ground.position.y = -0.4
 	ground.material_override = VisualFactory.material(col.call("ground", "#5b6066"))
 	add_child(ground)
+	_ground = ground
 
 
 func _build_ghost() -> void:
@@ -151,7 +182,7 @@ func _connect_input() -> void:
 	_router.pan_requested.connect(func(d: Vector2) -> void: _rig.pan(d.x, d.y))
 	_router.keyboard_pan.connect(func(v: Vector2) -> void: _rig.pan_world(v))
 	_router.zoom_requested.connect(func(s: float) -> void:
-		if not _hud.is_over_ui(get_viewport().get_mouse_position()):
+		if not _over_ui(get_viewport().get_mouse_position()):
 			_rig.zoom(s))
 	_router.action.connect(_on_action)
 
@@ -164,9 +195,16 @@ func _connect_hud() -> void:
 		world.paused = false)
 	_hud.pause_toggled.connect(func() -> void: world.paused = not world.paused)
 	_hud.plot_chosen.connect(func(i: int) -> void:
+		if world.is_region():
+			enter_plot(world.plots[i])
+			return
 		current_plot = world.plots[i]
 		selection = {}
 		_focus_plot(current_plot))
+	_hud.map_requested.connect(enter_map)
+	_hud.finance_toggled.connect(func(on: bool) -> void:
+		if _map_hud:
+			_map_hud.show_finance(on))
 	_hud.plot_added.connect(func(sid: String) -> void:
 		var p := world.add_plot(sid)
 		current_plot = p
@@ -248,6 +286,13 @@ func _connect_hud() -> void:
 
 
 func _on_plots_changed() -> void:
+	for id: int in _views.keys():
+		if world.plot_by_id(id) == null:
+			for v: Node in _views[id]:
+				v.queue_free()
+			_views.erase(id)
+	if _region_view:
+		_region_view.refresh()
 	for p: FactoryPlot in world.plots:
 		var list: Array = _views.get(p.id, [])
 		while list.size() > p.floors.size():
@@ -284,6 +329,8 @@ func floor_y() -> float:
 
 ## Switches the current plot to floor [param f] (clamped).
 func set_floor(f: int) -> void:
+	if current_plot == null:
+		return
 	var nf := clampi(f, 0, current_plot.floors.size() - 1)
 	if nf == current_plot.current_floor:
 		return
@@ -303,7 +350,10 @@ func _focus_plot(p: FactoryPlot) -> void:
 func set_tool(kind: String, def_id: String) -> void:
 	tool_kind = kind
 	tool_def = def_id
-	if kind == "build" and not current_plot.edit_mode:
+	if kind == "build" and (current_plot == null or map_mode):
+		tool_kind = "select"
+		tool_def = ""
+	elif kind == "build" and not current_plot.edit_mode:
 		_hud.toast("Bauen nur im Edit-Modus (Tab)")
 		tool_kind = "select"
 		tool_def = ""
@@ -311,6 +361,8 @@ func set_tool(kind: String, def_id: String) -> void:
 
 
 func toggle_mode() -> void:
+	if current_plot == null or map_mode:
+		return
 	current_plot.edit_mode = not current_plot.edit_mode
 	_set_tint(current_plot)
 	if not current_plot.edit_mode and tool_kind == "build":
@@ -319,6 +371,33 @@ func toggle_mode() -> void:
 
 
 func _on_action(a: String) -> void:
+	if a == "toggle_map":
+		if world.is_region() and not _hud.console_open():
+			if map_mode and current_plot != null:
+				enter_plot(current_plot)
+			elif not map_mode:
+				enter_map()
+		return
+	if a == "toggle_finance":
+		if _map_hud and not _hud.console_open():
+			_map_hud.show_finance(not _map_hud.finance_open())
+			_hud.set_finance_pressed(_map_hud.finance_open())
+		return
+	if map_mode:
+		match a:
+			"tool_select":
+				set_map_tool("select")
+			"toggle_pause":
+				world.paused = not world.paused
+			"toggle_console":
+				_hud.toggle_console()
+			"toggle_help":
+				_hud.toggle_help()
+			"speed_1", "speed_2", "speed_4":
+				world.speed = int(a.split("_")[1])
+				world.paused = false
+		_router.enabled = not _hud.console_open()
+		return
 	match a:
 		"rotate":
 			rotation_idx = (rotation_idx + 1) % 4
@@ -363,6 +442,9 @@ func _run_command(line: String) -> void:
 		_hud.log_line(msg)
 		_hud.toast(msg)
 		return
+	if current_plot == null or map_mode:
+		_hud.log_line("Dieser Befehl braucht eine Fabrik: erst eine betreten (Doppelklick auf der Karte).")
+		return
 	var local := current_plot.to_local(_hover_world) if _hover_valid else Vector2i(-1, -1)
 	_console.focus_plot = null
 	var out := _console.run(line, current_plot, local)
@@ -378,7 +460,7 @@ func _run_command(line: String) -> void:
 
 ## Machine under the mouse (for the tooltip), or null.
 func hover_machine() -> SimMachine:
-	if not _hover_valid or tool_kind == "build":
+	if not _hover_valid or tool_kind == "build" or map_mode or current_plot == null:
 		return null
 	return current_plot.sim.machine_at(current_plot.to_local(_hover_world))
 
@@ -392,9 +474,12 @@ func _cell_at(screen: Vector2) -> Variant:
 
 
 func _on_hover(screen: Vector2) -> void:
+	if map_mode:
+		_map_hover(screen)
+		return
 	if _forced_hover:
 		return
-	if _hud.is_over_ui(screen):
+	if _over_ui(screen):
 		_hover_valid = false
 		_update_ghost()
 		return
@@ -403,6 +488,8 @@ func _on_hover(screen: Vector2) -> void:
 	if c != null:
 		_hover_world = c
 		var p := world.plot_at(c)
+		if p != null and world.is_region() and p != current_plot:
+			p = null   # in the region only the factory you went into
 		if p != null:
 			if p != current_plot and not _dragging:
 				current_plot = p
@@ -441,7 +528,11 @@ func _update_ghost() -> void:
 
 
 func _on_primary_pressed(screen: Vector2) -> void:
-	if _hud.is_over_ui(screen) or not _hover_valid:
+	if map_mode:
+		if not _over_ui(screen):
+			_map_click(screen)
+		return
+	if _over_ui(screen) or not _hover_valid:
 		return
 	var local := current_plot.to_local(_hover_world)
 	_dragging = true
@@ -460,6 +551,12 @@ func _on_primary_pressed(screen: Vector2) -> void:
 
 
 func _on_primary_dragged(screen: Vector2) -> void:
+	if map_mode:
+		if map_tool == "buy" and not _over_ui(screen):
+			var mp: Variant = _parcel_at(screen)
+			if mp != null and not world.region.owned.has(mp) and world.region.buildable(mp):
+				_map_apply_tool(mp, true)
+		return
 	if not _dragging or _drag_mode.is_empty() or not _hover_valid:
 		return
 	var local := current_plot.to_local(_hover_world)
@@ -536,7 +633,10 @@ func _demolish(local: Vector2i) -> void:
 
 
 func _on_secondary_clicked(screen: Vector2) -> void:
-	if _hud.is_over_ui(screen) or not _hover_valid:
+	if map_mode:
+		set_map_tool("select")
+		return
+	if _over_ui(screen) or not _hover_valid:
 		return
 	if tool_kind == "build":
 		set_tool("select", "")
@@ -612,6 +712,8 @@ func jump_to(e: Dictionary) -> void:
 	var p := world.plot_by_id(int(e.get("plot_id", -1)))
 	if p == null:
 		return
+	if world.is_region():
+		enter_plot(p)
 	current_plot = p
 	_hud.rebuild_plot_list()
 	set_floor(int(e.get("floor", 0)))
@@ -623,6 +725,8 @@ func jump_to(e: Dictionary) -> void:
 ## Händler-Notausgang: sells pallets of [param prod] from the racks of the
 ## current plot. Returns the text for the toast.
 func sell(prod: String, count: int = -1, fl: int = -1, rack: int = -1) -> String:
+	if current_plot == null:
+		return "Keine Fabrik gewählt"
 	var r: Array = world.sell_pallets(current_plot, prod, count, fl, rack)
 	if int(r[0]) == 0:
 		sound.play("fehler")
@@ -642,10 +746,7 @@ func save_game() -> String:
 func load_game() -> String:
 	if not SaveGame.exists(save_path):
 		return "Noch kein Spielstand gespeichert"
-	for list: Array in _views.values():
-		for v: Node in list:
-			v.queue_free()
-	_views.clear()
+	_clear_views()
 	selection = {}
 	set_tool("select", "")
 	var err := SaveGame.load_from(world, save_path)
@@ -654,6 +755,13 @@ func load_game() -> String:
 		for d: SimDock in p.ground().docks.values():
 			for prod: String in d.delivered:
 				_delivered_seen["%d|%s" % [p.id, prod]] = true
+	if world.is_region():
+		current_plot = world.plots[0] if not world.plots.is_empty() else null
+		_setup_region_ui()
+		_on_plots_changed()
+		enter_map()
+		return "Spielstand geladen" if err.is_empty() else "Geladen, aber: " + err
+	_teardown_region_ui()
 	if world.plots.is_empty():
 		current_plot = world.add_plot(_reg.start_plot)
 	current_plot = world.plots[0]
@@ -675,10 +783,50 @@ func _apply_cmdline() -> void:
 			world.freebuild = true
 			_run_command("/demo " + which.replace(":", " "))
 			world.freebuild = false
+		elif a == "--region":
+			start_region()
+		elif a.begins_with("--buy="):
+			var b := a.split("=")[1].split(",")
+			var e := world.buy_parcel(Vector2i(int(b[0]), int(b[1])))
+			if not e.is_empty():
+				push_warning(e)
+		elif a.begins_with("--factory="):
+			var b := a.split("=")[1].split(",")
+			var errs: Array[String] = []
+			var fp := world.build_factory(Vector2i(int(b[0]), int(b[1])), b[2] if b.size() > 2 else "mittel", errs)
+			if fp == null:
+				push_warning(errs[0])
+			else:
+				current_plot = fp
+				_on_plots_changed()
+		elif a.begins_with("--enter="):
+			var b := a.split("=")[1].split(",")
+			var q := Vector2i(int(b[0]), int(b[1]))
+			if world.region.sites.has(q):
+				enter_plot(world.plot_by_id(int(world.region.sites[q])))
+		elif a == "--map":
+			enter_map()
+		elif a.begins_with("--mapselect="):
+			var b := a.split("=")[1].split(",")
+			map_selection = Vector2i(int(b[0]), int(b[1]))
+			_region_view.show_selection(map_selection, _site_span(map_selection))
+		elif a.begins_with("--maptool="):
+			set_map_tool(a.split("=")[1])
+			_forced_map_hover = true
+			_show_map_hover(map_selection)
+		elif a.begins_with("--mapfocus="):
+			var f := a.split("=")[1].split(",")
+			var pm := world.region.parcel_cells * CELL
+			_rig.focus(Vector3((float(f[0]) + 0.5) * pm, 0.0, (float(f[1]) + 0.5) * pm), float(f[2]) if f.size() > 2 else 200.0)
+		elif a == "--finance":
+			if _map_hud:
+				_map_hud.show_finance(true)
+				_hud.set_finance_pressed(true)
 		elif a == "--live":
 			for p: FactoryPlot in world.plots:
 				p.edit_mode = false
 				_set_tint(p)
+			_hud.refresh()
 			if tool_kind == "build":
 				set_tool("select", "")
 		elif a.begins_with("--run="):
@@ -725,3 +873,250 @@ func _apply_cmdline() -> void:
 			_hover_world = current_plot.origin + Vector2i(8, 12)
 			_hover_valid = true
 			_update_ghost()
+
+
+# --- Phase 1: region map ----------------------------------------------------
+
+func _over_ui(screen: Vector2) -> bool:
+	return _hud.is_over_ui(screen) or (_map_hud != null and _map_hud.visible and _map_hud.is_over_ui(screen))
+
+
+func _clear_views() -> void:
+	for list: Array in _views.values():
+		for v: Node in list:
+			v.queue_free()
+	_views.clear()
+
+
+## Starts a new game in the Phase-1 region (replaces the test area).
+func start_region() -> void:
+	_clear_views()
+	world.start_region()
+	current_plot = null
+	selection = {}
+	map_selection = Vector2i(-1, -1)
+	_delivered_seen.clear()
+	_setup_region_ui()
+	_hud.rebuild_plot_list()
+	enter_map()
+	_hud.toast("Neues Spiel: Kaufe Land und baue darauf eine Fabrikhalle")
+
+
+func _setup_region_ui() -> void:
+	if _region_view:
+		_region_view.queue_free()
+	_region_view = RegionView.new()
+	add_child(_region_view)
+	_region_view.setup(world)
+	if _map_hud == null:
+		_map_hud = MapHud.new()
+		add_child(_map_hud)
+		_map_hud.setup(self)
+		_map_hud.tool_chosen.connect(set_map_tool)
+		_map_hud.buy_requested.connect(func(q: Vector2i) -> void: _map_apply_tool(q, false, "buy"))
+		_map_hud.sell_requested.connect(func(q: Vector2i) -> void:
+			var e := world.sell_parcel(q)
+			_feedback(e, "Parzelle verkauft", "verkauf"))
+		_map_hud.enter_requested.connect(func(id: int) -> void: enter_plot(world.plot_by_id(id)))
+		_map_hud.remove_requested.connect(func(id: int) -> void:
+			var pl := world.plot_by_id(id)
+			var e := world.remove_factory(pl) if pl else "Keine Fabrik"
+			if e.is_empty() and pl == current_plot:
+				current_plot = world.plots[0] if not world.plots.is_empty() else null
+			_feedback(e, "Fabrik abgerissen, Hallenpreis zurück", "abreissen"))
+		_map_hud.finance_closed.connect(func() -> void: _hud.set_finance_pressed(false))
+	_map_hud.visible = true
+	_rig.max_distance = 900.0
+	var t: Dictionary = world.region.terrain_defs.get(".", {})
+	_ground.material_override = VisualFactory.material(Color(String(t.get("color", "#8aa765"))).darkened(0.12))
+	_ground.position.y = -1.5
+
+
+func _teardown_region_ui() -> void:
+	map_mode = false
+	if _region_view:
+		_region_view.queue_free()
+		_region_view = null
+	if _map_hud:
+		_map_hud.visible = false
+		_map_hud.show_finance(false)
+	_rig.max_distance = 160.0
+	_ground.position.y = -0.4
+	_ground.material_override = VisualFactory.material(Color(String(_reg.visuals.get("scene", {}).get("ground", "#5b6066"))))
+	_hud.set_map_mode(false)
+
+
+## Shows the region map; the factory you were in stays as it is.
+func enter_map() -> void:
+	if not world.is_region():
+		return
+	map_mode = true
+	set_tool("select", "")
+	selection = {}
+	_ghost.visible = false
+	_hover_valid = false
+	_hud.set_map_mode(true)
+	_map_hud.set_map_visible(true)
+	if _sun:
+		_sun.directional_shadow_max_distance = 900.0
+	var pm := world.region.parcel_cells * CELL
+	var c := Vector2(world.region.size) * 0.5 * pm
+	if current_plot != null:
+		c = Vector2(current_plot.origin + current_plot.ground().size / 2) * CELL
+	_rig.focus(Vector3(c.x, 0.0, c.y), 420.0)
+
+
+## Goes into factory [param p] (region): its floor grid, build menu and info panel.
+func enter_plot(p: FactoryPlot) -> void:
+	if p == null:
+		return
+	map_mode = false
+	set_map_tool("select")
+	current_plot = p
+	selection = {}
+	_hud.set_map_mode(false)
+	if _map_hud:
+		_map_hud.set_map_visible(false)
+	if _region_view:
+		_region_view.hide_hover()
+	if _sun:
+		_sun.directional_shadow_max_distance = 180.0
+	_hud.rebuild_plot_list()
+	_focus_plot(p)
+	_hud.refresh()
+
+
+func set_map_tool(tool: String) -> void:
+	map_tool = tool
+	if _region_view and map_mode:
+		_show_map_hover(_last_click_parcel if _forced_map_hover else Vector2i(-99, -99))
+	if _map_hud:
+		_map_hud.refresh()
+
+
+func _parcel_at(screen: Vector2) -> Variant:
+	var gp: Variant = _rig.ground_point(screen, 0.0)
+	if gp == null:
+		return null
+	var p: Vector3 = gp
+	var q := world.region.parcel_of_cell(Vector2i(floori(p.x / CELL), floori(p.z / CELL)))
+	return q if world.region.in_bounds(q) else null
+
+
+## Parcels across of the site on [param p] (1 if none).
+func _site_span(p: Vector2i) -> int:
+	if not world.region.sites.has(p):
+		return 1
+	var pl := world.plot_by_id(int(world.region.sites[p]))
+	return world.economy.hall_span(pl.size_id) if pl else 1
+
+
+func _tool_span() -> int:
+	if map_tool.begins_with("factory:"):
+		return world.economy.hall_span(map_tool.substr(8))
+	if map_tool.begins_with("bp:"):
+		return world.economy.hall_span(String(world.blueprints.get_layout(map_tool.substr(3)).get("size_id", "")))
+	return 1
+
+
+## Why the current map tool cannot act on [param p], or "".
+func _tool_error(p: Vector2i) -> String:
+	match map_tool:
+		"buy":
+			return world.region.buy_error(p)
+		"select":
+			return ""
+	var size_id := map_tool.substr(8) if map_tool.begins_with("factory:") else String(world.blueprints.get_layout(map_tool.substr(3)).get("size_id", ""))
+	return world.factory_error(p, size_id)
+
+
+func _show_map_hover(p: Vector2i) -> void:
+	if not world.region.in_bounds(p):
+		_region_view.hide_hover()
+		return
+	if map_tool == "select":
+		var site := world.region.sites.has(p)
+		var top := world.region.site_parcel(int(world.region.sites[p])) if site else p
+		_region_view.show_hover(top, _site_span(p), true)
+	else:
+		_region_view.show_hover(p, _tool_span(), _tool_error(p).is_empty())
+
+
+func _map_hover(screen: Vector2) -> void:
+	if _forced_map_hover:
+		return
+	if _over_ui(screen):
+		_region_view.hide_hover()
+		_map_hud.hide_hover()
+		return
+	var q: Variant = _parcel_at(screen)
+	if q == null:
+		_region_view.hide_hover()
+		_map_hud.hide_hover()
+		return
+	_show_map_hover(q)
+	_map_hud.show_hover(q, screen)
+
+
+func _map_click(screen: Vector2) -> void:
+	var q: Variant = _parcel_at(screen)
+	if q == null:
+		return
+	var p: Vector2i = q
+	var now := Time.get_ticks_msec()
+	var double := p == _last_click_parcel and now - _last_click_ms < 450
+	_last_click_ms = now
+	_last_click_parcel = p
+	if map_tool == "select":
+		map_selection = world.region.site_parcel(int(world.region.sites[p])) if world.region.sites.has(p) else p
+		_region_view.show_selection(map_selection, _site_span(p))
+		_map_hud.refresh()
+		if double and world.region.sites.has(p):
+			enter_plot(world.plot_by_id(int(world.region.sites[p])))
+		return
+	_map_apply_tool(p, false)
+
+
+## Applies the map tool (or [param tool]) to parcel [param p].
+func _map_apply_tool(p: Vector2i, quiet: bool, tool: String = "") -> void:
+	var t := tool if not tool.is_empty() else map_tool
+	var err := ""
+	if t == "buy":
+		var price := world.region.price(p)
+		err = world.buy_parcel(p)
+		if err.is_empty():
+			map_selection = p
+			_region_view.show_selection(p)
+			_feedback("", "Parzelle gekauft: %s" % WorldSim.format_money(price), "bauen")
+			return
+	elif t.begins_with("factory:") or t.begins_with("bp:"):
+		var errs: Array[String] = []
+		var plot: FactoryPlot
+		if t.begins_with("factory:"):
+			plot = world.build_factory(p, t.substr(8), errs)
+		else:
+			plot = world.place_blueprint_at(p, world.blueprints.get_layout(t.substr(3)), errs)
+		if plot != null:
+			_on_plots_changed()
+			map_selection = p
+			_region_view.show_selection(p, _site_span(p))
+			set_map_tool("select")
+			_feedback("", "%s gebaut. Doppelklick geht hinein." % plot.name, "bauen")
+			return
+		err = errs[0] if not errs.is_empty() else "Geht hier nicht"
+	if not quiet:
+		_feedback(err, "", "")
+
+
+func _feedback(err: String, ok_text: String, ok_sound: String) -> void:
+	if err.is_empty():
+		if not ok_text.is_empty():
+			_hud.toast(ok_text)
+		if not ok_sound.is_empty():
+			sound.play(ok_sound)
+	else:
+		_hud.toast(err)
+		sound.play("fehler")
+	if _map_hud:
+		_map_hud.refresh()
+	_hud.refresh()

@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "_doc": "Phase 1: eine kleine Karten-Region (Ebene 2). map: eine Zeile pro Parzellen-Reihe, ein Zeichen pro Parzelle (terrain-Schlüssel). parcel_cells: Kantenlänge einer Parzelle in Fabrik-Zellen (2x2 m); eine mittlere Fabrik (20x20) passt auf eine Parzelle, eine grosse (30x30) braucht 2x2 Parzellen (factory.<grösse>.parcels). land: Preis einer Parzelle = base_price × price_factor des Geländes × (1 + city_bonus × Nähe zur Stadt), Nähe = 1 - Abstand/city_radius_parcels (nicht unter 0). Verkauf einer leeren Parzelle gibt sell_back_factor zurück. factory: Hallenpreis und Unterhalt pro Minute je Grösse. economy: Lohn pro Arbeiter und Minute; Arbeiter einer Maschine = ihr Feld workers, sonst Zellen × workers_per_cell (mindestens workers_min); Unterhalt jeder Maschine, jedes Docks usw. = Kaufpreis × upkeep_rate_per_min pro Minute; Schulden kosten debt_interest_per_min vom Minus pro Minute. Laufende Kosten zählen nur, solange eine Fabrik im Live-Modus läuft. Alles Platzhalter zum Nachstellen.",
+  "name": "Talregion",
+  "parcel_cells": 24,
+  "start_money": 250000,
+  "terrain": {
+    ".": { "id": "wiese",  "name": "Wiese",  "buildable": true,  "price_factor": 1.0, "color": "#5b7440" },
+    "W": { "id": "wald",   "name": "Wald",   "buildable": true,  "price_factor": 1.3, "color": "#46603a" },
+    "~": { "id": "wasser", "name": "See",    "buildable": false, "price_factor": 0.0, "color": "#2f5a73" },
+    "^": { "id": "berg",   "name": "Berg",   "buildable": false, "price_factor": 0.0, "color": "#6c6a64" },
+    "S": { "id": "stadt",  "name": "Stadt",  "buildable": false, "price_factor": 0.0, "color": "#77736b" }
+  },
+  "map": [
+    "^^^^^.......WWWW~~~~",
+    "^^^^.....WWWWWW..~~~",
+    "^^^.......WWWW....~~",
+    "^^.................~",
+    "^......SSS..........",
+    ".......SSS.....WW...",
+    ".......SSS....WWWW..",
+    "..............WWWW..",
+    "~~.................^",
+    "~~~..WW...........^^",
+    "~~~.WWWW.........^^^",
+    "~~..WWW..........^^^",
+    "~.................^^",
+    ".................^^^"
+  ],
+  "land": {
+    "base_price": 10000,
+    "city_bonus": 1.0,
+    "city_radius_parcels": 6,
+    "sell_back_factor": 1.0
+  },
+  "factory": {
+    "klein":  { "parcels": 1, "cost": 8000,  "upkeep_per_min": 10 },
+    "mittel": { "parcels": 1, "cost": 25000, "upkeep_per_min": 25 },
+    "gross":  { "parcels": 2, "cost": 60000, "upkeep_per_min": 60 }
+  },
+  "economy": {
+    "wage_per_worker_min": 6,
+    "workers_per_cell": 0.5,
+    "workers_min": 1,
+    "upkeep_rate_per_min": 0.002,
+    "debt_interest_per_min": 0.0005,
+    "cost_tick_s": 1.0
+  }
+}

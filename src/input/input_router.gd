@@ -88,6 +88,10 @@ func _key(k: InputEventKey) -> void:
 			action.emit("toggle_help")
 		KEY_U:
 			action.emit("toggle_roof")
+		KEY_M:
+			action.emit("toggle_map")
+		KEY_K:
+			action.emit("toggle_finance")
 		KEY_PAGEUP:
 			action.emit("floor_up")
 		KEY_PAGEDOWN:
