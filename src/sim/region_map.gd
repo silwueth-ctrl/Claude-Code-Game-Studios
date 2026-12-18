@@ -21,7 +21,8 @@ var sites: Dictionary = {}           ## Vector2i parcel -> plot id standing ther
 var city_parcels: Array[Vector2i] = []   ## parcels of all cities
 var cities: Array = []               ## one per town: {"parcels": Array[Vector2i], "center": Vector2 (parcels), "site": [Vector2i, int]}
 var _city_of: Dictionary = {}        ## Vector2i parcel -> city id
-var deposits: Dictionary = {}        ## Vector2i parcel -> {"product", "rate_per_min"}
+var deposits: Dictionary = {}        ## Vector2i parcel -> {"product", "rate_per_min"} (all of them, found or not)
+var known: Dictionary = {}           ## Vector2i parcel -> true: deposits found by scouts (see [method is_known])
 var mines: Dictionary = {}           ## Vector2i parcel -> SimMine
 var roads: Dictionary = {}           ## Vector3i segment -> true
 var rails: Dictionary = {}           ## Vector3i segment -> true (railway, Phase 2; own network like roads, may share a border with a road)
@@ -50,6 +51,10 @@ func _init(config: Dictionary) -> void:
 		var pp: Array = d.get("parcel", [0, 0])
 		deposits[Vector2i(int(pp[0]), int(pp[1]))] = {"product": String(d.get("product", "")), "rate_per_min": float(d.get("rate_per_min", 60.0))}
 	_find_cities()
+	if cfg.has("scout"):
+		reveal_near_town()
+	else:
+		reveal_all()   # no scouts in the data: everything is known
 
 
 ## Groups the city parcels into towns: touching parcels (also diagonally)
@@ -79,6 +84,46 @@ func _find_cities() -> void:
 			lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.y))
 			hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.y))
 		cities.append({"parcels": members, "center": sum / members.size(), "site": [lo, maxi(hi.x - lo.x, hi.y - lo.y) + 1]})
+
+
+## True when the deposit on [param p] is found (and so shown, priced, buildable).
+func is_known(p: Vector2i) -> bool:
+	return deposits.has(p) and known.has(p)
+
+
+## Marks the deposit on [param p] as found. Returns true when it was new.
+func reveal(p: Vector2i) -> bool:
+	if not deposits.has(p) or known.has(p):
+		return false
+	known[p] = true
+	return true
+
+
+## Finds every deposit (tests, old saves, debugging).
+func reveal_all() -> void:
+	for p: Vector2i in deposits:
+		known[p] = true
+
+
+## Finds the deposits within `scout.start_known_radius_parcels` of the first town (the start help).
+func reveal_near_town() -> void:
+	var r := float(cfg.get("scout", {}).get("start_known_radius_parcels", 0.0))
+	if cities.is_empty() or r <= 0.0:
+		return
+	for p: Vector2i in deposits:
+		if (Vector2(p) + Vector2(0.5, 0.5)).distance_to(cities[0]["center"]) <= r:
+			known[p] = true
+
+
+## Finds the deposits whose parcel middle lies within [param radius] parcels of
+## [param pos] (in parcels). Returns the parcels newly found.
+func reveal_around(pos: Vector2, radius: float) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for p: Vector2i in deposits:
+		if not known.has(p) and (Vector2(p) + Vector2(0.5, 0.5)).distance_to(pos) <= radius:
+			known[p] = true
+			out.append(p)
+	return out
 
 
 ## Id of the town that parcel [param p] belongs to, or -1.
@@ -151,7 +196,7 @@ func price(p: Vector2i) -> float:
 	var base := float(land.get("base_price", 10000.0)) * float(terrain(p).get("price_factor", 1.0))
 	var radius := float(land.get("city_radius_parcels", 6.0))
 	var near := maxf(0.0, 1.0 - city_distance(p) / radius) if radius > 0.0 else 0.0
-	var bonus := float(land.get("deposit_bonus", 0.5)) if deposits.has(p) else 0.0
+	var bonus := float(land.get("deposit_bonus", 0.5)) if is_known(p) else 0.0
 	return round(base * (1.0 + float(land.get("city_bonus", 1.0)) * near + bonus) / 100.0) * 100.0
 
 
@@ -199,7 +244,7 @@ func site_error(p: Vector2i, span: int) -> String:
 
 ## Why a Förderanlage cannot go on parcel [param p], or "".
 func mine_error(p: Vector2i) -> String:
-	if not deposits.has(p):
+	if not is_known(p):
 		return "Hier gibt es kein Vorkommen"
 	if not owned.has(p):
 		return "Erst das Land kaufen"

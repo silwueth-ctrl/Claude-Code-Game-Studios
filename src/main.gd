@@ -29,6 +29,8 @@ extends Node3D
 ##   --buy=<x,y>       region: buy parcel x,y (repeatable)
 ##   --factory=<x,y,size>  region: build a factory hall on own parcel x,y
 ##   --enter=<x,y>     region: go into the factory on parcel x,y
+##   --scouts          region: keep deposits hidden until scouts find them (default with --region: all known)
+##   --scout=<x,y>     region: buy a scout and send it to parcel x,y
 ##   --mine=<x,y>      region: build a Förderanlage on own deposit parcel x,y
 ##   --road=<x1,y1,x2,y2>  region: build a straight road between two parcel corners
 ##   --route=<a>><b>   region: truck route; a = mine:x,y or dock:px,py,cx,cy (factory parcel, dock cell), b = dock:... or city
@@ -899,6 +901,12 @@ func _apply_cmdline() -> void:
 			world.freebuild = false
 		elif a == "--region":
 			start_region()
+			if not args.has("--scouts"):
+				world.region.reveal_all()   # pictures and tests: all deposits known unless the scouts are the topic
+		elif a.begins_with("--scout="):
+			var b := a.split("=")[1].split(",")   # --scout=x,y: buy a scout and send it there
+			world.scouts.buy()
+			world.scouts.send(Vector2i(int(b[0]), int(b[1])))
 		elif a.begins_with("--buy="):
 			var b := a.split("=")[1].split(",")
 			var e := world.buy_parcel(Vector2i(int(b[0]), int(b[1])))
@@ -1104,7 +1112,7 @@ func start_region() -> void:
 	_setup_region_ui()
 	_hud.rebuild_plot_list()
 	enter_map()
-	_hud.toast("Neues Spiel: Kaufe Land und baue darauf eine Fabrikhalle")
+	_hud.toast("Neues Spiel: Kaufe Land und baue darauf eine Fabrikhalle. Weitere Rohstoffe findest du mit Scouts.")
 
 
 func _setup_region_ui() -> void:
@@ -1113,6 +1121,8 @@ func _setup_region_ui() -> void:
 	_region_view = RegionView.new()
 	add_child(_region_view)
 	_region_view.setup(world)
+	if not world.deposit_found.is_connected(_on_deposit_found):
+		world.deposit_found.connect(_on_deposit_found)
 	var keep: Dictionary = overlays.on.duplicate() if overlays else {}
 	if overlays:
 		overlays.queue_free()
@@ -1126,6 +1136,10 @@ func _setup_region_ui() -> void:
 		add_child(_map_hud)
 		_map_hud.setup(self)
 		_map_hud.tool_chosen.connect(set_map_tool)
+		_map_hud.scout_buy_requested.connect(func() -> void:
+			_feedback(world.scouts.buy(), "Scout gekauft. Mit \"Scout losschicken\" ein Ziel anklicken.", "bauen"))
+		_map_hud.scout_dismiss_requested.connect(func(id: int) -> void:
+			_feedback(world.scouts.dismiss(id), "Scout verkauft", "verkauf"))
 		_map_hud.buy_requested.connect(func(q: Vector2i) -> void: _map_apply_tool(q, false, "buy"))
 		_map_hud.sell_requested.connect(func(q: Vector2i) -> void:
 			var e := world.sell_parcel(q)
@@ -1285,6 +1299,8 @@ func _tool_error(p: Vector2i) -> String:
 			return ""
 		"mine":
 			return world.region.mine_error(p)
+		"scout":
+			return world.scouts.send_error(p)
 	if map_tool.begins_with("plant:"):
 		return world.region.plant_error(p)
 	var size_id := map_tool.substr(8) if map_tool.begins_with("factory:") else String(world.blueprints.get_layout(map_tool.substr(3)).get("size_id", ""))
@@ -1477,6 +1493,11 @@ func _map_apply_tool(p: Vector2i, quiet: bool, tool: String = "") -> void:
 			_region_view.show_selection(p)
 			_feedback("", "Parzelle gekauft: %s" % WorldSim.format_money(price), "bauen")
 			return
+	elif t == "scout":
+		err = world.scouts.send(p)
+		if err.is_empty():
+			_feedback("", "Scout fliegt nach Parzelle %d·%d" % [p.x + 1, p.y + 1], "bauen")
+			return
 	elif t == "mine":
 		err = world.build_mine(p)
 		if err.is_empty():
@@ -1508,6 +1529,12 @@ func _map_apply_tool(p: Vector2i, quiet: bool, tool: String = "") -> void:
 		err = errs[0] if not errs.is_empty() else "Geht hier nicht"
 	if not quiet:
 		_feedback(err, "", "")
+
+
+func _on_deposit_found(p: Vector2i) -> void:
+	var dep: Dictionary = world.region.deposits[p]
+	_hud.toast("Scout fand %s auf Parzelle %d·%d" % [_reg.display_name(String(dep["product"])), p.x + 1, p.y + 1])
+	sound.play("bauen")
 
 
 func _feedback(err: String, ok_text: String, ok_sound: String) -> void:

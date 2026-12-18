@@ -48,6 +48,7 @@ func test_save_round_trip_with_prefix() -> void:
 func test_recorder_samples_world_and_sites() -> void:
 	var w := WorldSim.new(real_registry())
 	w.start_region()
+	w.region.reveal_all()
 	var err: Array[String] = []
 	w.buy_parcel(Vector2i(6, 2))
 	var plot := w.build_factory(Vector2i(6, 2), "mittel", err)
@@ -66,6 +67,7 @@ func test_recorder_samples_world_and_sites() -> void:
 func test_rename_site_changes_factory_and_mine_names() -> void:
 	var w := WorldSim.new(real_registry())
 	w.start_region()
+	w.region.reveal_all()
 	w.buy_parcel(Vector2i(4, 1))
 	w.build_mine(Vector2i(4, 1))
 	check(w.site_name("mine:4_1").begins_with("Förderanlage"), "Förderanlage hat Standardnamen")
@@ -77,6 +79,7 @@ func test_rename_site_changes_factory_and_mine_names() -> void:
 func test_problems_report_full_mine_without_truck_and_negative_account() -> void:
 	var w := WorldSim.new(real_registry())
 	w.start_region()
+	w.region.reveal_all()
 	w.buy_parcel(Vector2i(4, 1))
 	w.build_mine(Vector2i(4, 1))
 	var m: SimMine = w.region.mines[Vector2i(4, 1)]

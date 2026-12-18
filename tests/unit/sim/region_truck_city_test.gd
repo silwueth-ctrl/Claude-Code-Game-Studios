@@ -10,6 +10,7 @@ const FAB := Vector2i(6, 2)
 func _world() -> WorldSim:
 	var w := WorldSim.new(real_registry())
 	w.start_region()
+	w.region.reveal_all()
 	return w
 
 

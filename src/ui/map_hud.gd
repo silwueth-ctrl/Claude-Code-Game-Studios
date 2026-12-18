@@ -20,6 +20,8 @@ signal plan_selected(index: int)
 signal plan_vehicles_changed(delta: int)
 signal plan_confirmed
 signal plan_cancelled
+signal scout_buy_requested
+signal scout_dismiss_requested(scout_id: int)
 signal route_trucks_changed(route_id: int, delta: int)
 signal route_removed(route_id: int)
 signal rename_requested(site_key: String)
@@ -42,6 +44,8 @@ var _routes_panel: PanelContainer
 var _routes_box: VBoxContainer
 var _routes_btn: Button
 var _routes_sig := ""
+var _scout_box: VBoxContainer     ## one line per scout (filled in refresh)
+var _scout_sig := ""
 var _t := 0.0
 
 
@@ -126,6 +130,16 @@ func _fill_tools() -> void:
 	if w.has_trains():
 		_add_tool("rail", "Gleis ziehen  ·  %s / Abschnitt" % WorldSim.format_money(w.rail_cost()))
 		_add_tool("rail_remove", "Gleis abreissen")
+	if w.scouts != null and w.scouts.enabled():
+		_section(_tools_box, "Erkundung")
+		var buy := _button("Scout kaufen  ·  %s" % WorldSim.format_money(w.scouts.cost()))
+		buy.pressed.connect(func() -> void: scout_buy_requested.emit())
+		_tools_box.add_child(buy)
+		_add_tool("scout", "Scout losschicken  ·  %s / Einsatz" % WorldSim.format_money(w.scouts.mission_cost()))
+		_scout_box = VBoxContainer.new()
+		_scout_box.add_theme_constant_override("separation", 2)
+		_tools_box.add_child(_scout_box)
+		_scout_sig = ""
 	_section(_tools_box, "Strom")
 	_add_tool("power", "Stromleitung ziehen  ·  %s / Abschnitt" % WorldSim.format_money(w.grid.line_cost()))
 	_add_tool("power_remove", "Stromleitung abreissen")
@@ -321,8 +335,9 @@ func refresh() -> void:
 	for k: String in _tool_btns:
 		var b: Button = _tool_btns[k]
 		b.set_pressed_no_signal(k == tool)
-		if k in ["buy", "mine", "road", "power", "rail"] or k.begins_with("factory:") or k.begins_with("bp:") or k.begins_with("plant:"):
+		if k in ["buy", "mine", "road", "power", "rail", "scout"] or k.begins_with("factory:") or k.begins_with("bp:") or k.begins_with("plant:"):
 			b.disabled = w.money < 0.0 and not (w.freebuild or w.infinite_money)
+	_refresh_scouts()
 	if _routes_btn:
 		var nt := w.fleet.vehicle_count(TruckFleet.MODE_TRAIN)
 		_routes_btn.text = "Routen  ·  %d Routen, %d Lkw%s" % [w.fleet.routes.size(), w.fleet.vehicle_count(TruckFleet.MODE_TRUCK), (", %d Züge" % nt) if w.has_trains() else ""]
@@ -332,6 +347,35 @@ func refresh() -> void:
 		_refresh_routes()
 	if _finance.visible:
 		_refresh_finance()
+
+
+## One line per scout under the "Erkundung" tools: state, deposits found, sell button.
+func _refresh_scouts() -> void:
+	var w: WorldSim = game.world
+	if _scout_box == null or not is_instance_valid(_scout_box) or w.scouts == null:
+		return
+	var sig := ""
+	for sc: Dictionary in w.scouts.scouts:
+		var pos: Vector2 = sc["pos"]
+		sig += "%d:%s:%d:%d:%d;" % [int(sc["id"]), sc["state"], int(sc["found"]), roundi(pos.x * 2.0), roundi(pos.y * 2.0)]
+	sig += "%d/%d" % [w.region.known.size(), w.region.deposits.size()]
+	if sig == _scout_sig:
+		return
+	_scout_sig = sig
+	for c in _scout_box.get_children():
+		c.queue_free()
+	_scout_box.add_child(_label("Vorkommen gefunden: %d von %d" % [w.region.known.size(), w.region.deposits.size()], true, 12))
+	for sc: Dictionary in w.scouts.scouts:
+		var row := HBoxContainer.new()
+		var l := _label("%s  ·  %s  ·  %d gefunden" % [sc["name"], ScoutFleet.STATES.get(String(sc["state"]), ""), int(sc["found"])], false, 12)
+		l.custom_minimum_size.x = 190
+		row.add_child(l)
+		var sell := _button("✕")
+		sell.tooltip_text = "Scout verkaufen, halber Preis zurück"
+		var sid := int(sc["id"])
+		sell.pressed.connect(func() -> void: scout_dismiss_requested.emit(sid))
+		row.add_child(sell)
+		_scout_box.add_child(row)
 
 
 func _refresh_info() -> void:
@@ -380,7 +424,7 @@ func _refresh_info() -> void:
 		var dist := w.region.city_distance(p)
 		if dist < INF:
 			txt += "Zur Stadt  %.0f Parzellen\n" % dist
-		if w.region.deposits.has(p):
+		if w.region.is_known(p):
 			var dep: Dictionary = w.region.deposits[p]
 			var prod := String(dep["product"])
 			txt += "Vorkommen  [b]%s[/b], %d %s/min\n" % [w.reg.display_name(prod), int(dep["rate_per_min"]), "L" if w.reg.is_liquid(prod) else "Stück"]
@@ -446,7 +490,7 @@ func _refresh_info() -> void:
 		_info_box.add_child(rm)
 	elif w.region.owned.has(p):
 		var hint := "Frei. Wähle links eine Fabrikhalle und klicke auf die Parzelle."
-		if w.region.deposits.has(p):
+		if w.region.is_known(p):
 			hint = "Hier liegt ein Vorkommen: mit \"Förderanlage\" abbauen."
 		_info_box.add_child(_label(hint, true, 13))
 		var sell := _button("Parzelle verkaufen  ·  +%s" % WorldSim.format_money(w.region.price(p)))

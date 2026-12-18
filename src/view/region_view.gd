@@ -27,6 +27,9 @@ var _truck_root: Node3D
 var _route_lines: MeshInstance3D
 var _route_sig := ""
 var selected_truck := -1          ## truck id highlighted (or -1)
+var _scout_root: Node3D           ## scout drones and their search rings
+var _scouts: Dictionary = {}      ## scout id -> Node3D
+var _scout_line: MeshInstance3D   ## flight path of the scouts that are out
 var _power: Node3D                ## power lines, pylons, feed point, plants
 var _rotors: Array[Node3D] = []   ## wind turbine rotors (turn in _process)
 
@@ -61,6 +64,8 @@ func setup(w: WorldSim) -> void:
 	add_child(_power)
 	_truck_root = Node3D.new()
 	add_child(_truck_root)
+	_scout_root = Node3D.new()
+	add_child(_scout_root)
 	_plan_preview = MeshInstance3D.new()
 	_plan_preview.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_plan_preview.visible = false
@@ -82,7 +87,7 @@ func parcel_m() -> float:
 
 ## Rebuilds what depends on ownership and sites (owned frames, forest).
 func refresh() -> void:
-	var sig := "%s|%s|%s|%s|%s|%s|%s" % [region.owned.keys(), region.sites.keys(), region.mines.keys(), region.roads.size(), region.rails.size(), region.power_lines.keys(), region.plants.keys()]
+	var sig := "%s|%s|%s|%s|%s|%s|%s|%d" % [region.owned.keys(), region.sites.keys(), region.mines.keys(), region.roads.size(), region.rails.size(), region.power_lines.keys(), region.plants.keys(), region.known.size()]
 	if sig == _sig:
 		return
 	_sig = sig
@@ -96,6 +101,7 @@ func refresh() -> void:
 
 func _process(delta: float) -> void:
 	_update_trucks()
+	_update_scouts(delta)
 	for r in _rotors:
 		r.rotate_object_local(Vector3.FORWARD, delta * 1.6)
 	for p: Vector2i in _piles:
@@ -150,6 +156,82 @@ func _update_trucks() -> void:
 	if sig != _route_sig:
 		_route_sig = sig
 		_build_route_lines()
+
+
+## Scouts fly in a straight line (the drone model is built big enough to see
+## from the map); a ring on the ground shows how far it finds deposits.
+func _update_scouts(delta: float) -> void:
+	var fleet: ScoutFleet = world.scouts
+	if fleet == null:
+		return
+	var pm := parcel_m()
+	var seen := {}
+	for sc: Dictionary in fleet.scouts:
+		var id := int(sc["id"])
+		seen[id] = true
+		var n: Node3D = _scouts.get(id)
+		if n == null:
+			n = _scout_node(fleet.radius() * pm)
+			_scout_root.add_child(n)
+			_scouts[id] = n
+		var pos: Vector2 = sc["pos"]
+		var out := String(sc["state"]) != "bereit"
+		var goal: Vector2 = sc["target"] if String(sc["state"]) == "hin" else sc["home"]
+		n.position = Vector3(pos.x * pm, GROUND_Y + 14.0, pos.y * pm)
+		if out and pos.distance_to(goal) > 0.01:
+			var d := (goal - pos).normalized()
+			n.rotation.y = atan2(-d.y, d.x)
+		(n.get_node("Ring") as Node3D).visible = out
+		(n.get_node("Ring") as Node3D).position.y = -13.9
+		(n.get_node("Rotor") as Node3D).rotate_y(delta * 18.0)
+		n.visible = out or sc["state"] == "bereit"
+	for id: int in _scouts.keys():
+		if not seen.has(id):
+			(_scouts[id] as Node).queue_free()
+			_scouts.erase(id)
+
+
+func _scout_node(ring_radius: float) -> Node3D:
+	var n := Node3D.new()
+	var body := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(15.0, 4.2, 7.2)
+	body.mesh = bm
+	body.material_override = VisualFactory.material(Color("#d9dde2"))
+	n.add_child(body)
+	var nose := MeshInstance3D.new()
+	var nm := BoxMesh.new()
+	nm.size = Vector3(4.2, 3.0, 4.8)
+	nose.mesh = nm
+	nose.position = Vector3(8.4, 0, 0)
+	nose.material_override = VisualFactory.material(UiTheme.ACCENT)
+	n.add_child(nose)
+	var rotor := Node3D.new()
+	rotor.name = "Rotor"
+	rotor.position.y = 3.6
+	var blade := MeshInstance3D.new()
+	var blm := BoxMesh.new()
+	blm.size = Vector3(27.0, 0.36, 2.1)
+	blade.mesh = blm
+	blade.material_override = VisualFactory.material(Color("#2c3138"))
+	rotor.add_child(blade)
+	var blade2 := blade.duplicate() as MeshInstance3D
+	blade2.rotation.y = PI / 2.0
+	rotor.add_child(blade2)
+	n.add_child(rotor)
+	var ring := MeshInstance3D.new()
+	ring.name = "Ring"
+	var tm := TorusMesh.new()
+	tm.inner_radius = ring_radius - 1.2
+	tm.outer_radius = ring_radius
+	tm.rings = 48
+	tm.ring_segments = 4
+	ring.mesh = tm
+	ring.scale = Vector3(1, 0.05, 1)
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.material_override = VisualFactory.material(Color(UiTheme.TEAL, 0.7), true, true)
+	n.add_child(ring)
+	return n
 
 
 func _truck_node() -> Node3D:
@@ -600,7 +682,7 @@ func _build_sites() -> void:
 	var reg := world.reg
 	var pm := parcel_m()
 	for p: Vector2i in region.deposits:
-		if region.sites.has(p):
+		if region.sites.has(p) or not region.is_known(p):
 			continue
 		var dep: Dictionary = region.deposits[p]
 		var prod := String(dep["product"])
@@ -957,7 +1039,7 @@ func _build_forest() -> void:
 	for y in region.size.y:
 		for x in region.size.x:
 			var p := Vector2i(x, y)
-			if region.terrain_id(p) != "wald" or region.sites.has(p) or region.deposits.has(p):
+			if region.terrain_id(p) != "wald" or region.sites.has(p) or region.is_known(p):
 				continue
 			for i in 22:
 				var s := 0.8 + 0.6 * hash01(x, y, 100 + i)

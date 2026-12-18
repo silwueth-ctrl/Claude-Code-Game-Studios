@@ -11,6 +11,7 @@ extends RefCounted
 signal plots_changed
 signal money_changed(value: float)
 signal links_changed
+signal deposit_found(parcel: Vector2i)   ## a scout found a deposit (Phase 2)
 
 var reg: DataRegistry
 var plots: Array[FactoryPlot] = []
@@ -36,6 +37,7 @@ var _link_cap: int
 var region: RegionMap = null   ## Phase 1 map; null in the test area
 var economy: Economy = null    ## Phase 1 account; null in the test area
 var fleet: TruckFleet = null   ## Phase 1 truck routes; null in the test area
+var scouts: ScoutFleet = null  ## Phase 2 scouts that find deposits; null in the test area
 var cities: Array[SimCity] = []   ## the towns of the region (index = city id); empty in the test area
 var grid: PowerGrid = null     ## Phase 1 power network; null in the test area
 var time := 0.0                ## game seconds since start (world clock)
@@ -86,6 +88,7 @@ func reset() -> void:
 	region = null
 	economy = null
 	fleet = null
+	scouts = null
 	cities.clear()
 	grid = null
 	time = 0.0
@@ -377,6 +380,10 @@ func running_costs() -> Dictionary:
 			var vc := fleet.vcfg({"mode": mode})
 			out["lohn"] += n * float(vc.get("workers", 1)) * float(economy.cfg.get("wage_per_worker_min", 6.0))
 			out["unterhalt"] += n * float(vc.get("upkeep_per_min", 4.0))
+	if scouts != null:
+		var sc := scouts.running_costs()
+		out["lohn"] += float(sc["lohn"])
+		out["unterhalt"] += float(sc["unterhalt"])
 	if grid != null:
 		out["unterhalt"] += region.power_lines.size() * grid.line_upkeep()
 		for q: Vector2i in region.plants:
@@ -407,6 +414,8 @@ func start_region() -> void:
 func make_region_parts() -> void:
 	fleet = TruckFleet.new(self, reg.region.get("truck", {}), reg.region.get("rail", {}).get("train", {}))
 	grid = PowerGrid.new(reg.region.get("power", {}))
+	scouts = ScoutFleet.new(self, reg.region.get("scout", {}))
+	scouts.deposit_found.connect(func(q: Vector2i) -> void: deposit_found.emit(q))
 	cities.clear()
 	var base: Dictionary = reg.region.get("city", {})
 	var own: Array = reg.region.get("cities", [])
@@ -911,6 +920,7 @@ func advance(dt: float) -> void:
 		for c in cities:
 			c.step(dt, time)
 		fleet.step(dt)
+		scouts.step(dt)
 	for p in plots:
 		if not p.edit_mode:
 			p.step(dt)
