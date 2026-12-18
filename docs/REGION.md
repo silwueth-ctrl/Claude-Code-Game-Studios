@@ -131,7 +131,7 @@ Phase 1 setzt die Fabriken aus Phase 0 in eine kleine Karten-Region. Konzept:
   pro Stadt (Name, Bevölkerung, Preisfaktor, Bedarf); `city.growth`, `city.orders`.
 
 ## Kapitalmarkt (Phase 2): Bank & Börse
-- Fenster **Bank & Börse** (Taste **N** oder Knopf unten links), drei Reiter. Code `src/sim/capital_market.gd`,
+- Fenster **Bank & Börse** (Taste **N** oder Knopf unten links), fünf Reiter. Code `src/sim/capital_market.gd`,
   Fenster `src/ui/capital_panel.gd`, Zahlen in `region.json` unter `capital` (Platzhalter), Test `tests/unit/sim/capital_market_test.gd`.
 - **Kredite:** Rahmen = 50 % von allem, was man besitzt (mindestens 100'000, höchstens 2 Mio.). Zins pro Minute
   0,03 % plus bis 0,03 % je nach genutztem Rahmen, fest beim Aufnehmen. Rückzahlung in gleichen Raten über 120 Minuten,
@@ -142,9 +142,20 @@ Phase 1 setzt die Fabriken aus Phase 0 in eine kleine Karten-Region. Konzept:
   1 % Gebühr pro Kauf und Verkauf, höchstens 40 % einer Firma. Kurse und Bestände werden gespeichert.
 - Vermögen zählt Anleihen und Aktien dazu und zieht Kredite ab. Konto zeigt Kreditzinsen, Erträge und Gebühren,
   Statistik → Kredite und Vermögen haben Verlauf.
-- Für Bilder: `--bank=loan:100000,bond:50000,stock:nordstahl:200` und `--capital=0|1|2`.
-- Noch nicht: Börsengang der eigenen Firma, Beteiligungen an Fabriken, Übernahmen, Versicherungen, Rohstoff-Terminmarkt,
-  Immobilien-Investments, Kursmeldungen.
+- Für Bilder: `--bank=loan:100000,bond:50000,stock:nordstahl:200,ipo:2000,insure:feuer,takeover:<id>` und `--capital=0..4`.
+- **Börsengang** (Reiter): ab 300'000 Vermögen die eigene Firma (10'000 Aktien) teilweise verkaufen, höchstens 75 %.
+  Kurs = Vermögen geteilt durch Aktien, mit Marktstimmung. 3 % Gebühr beim Verkauf, 1 % beim Rückkauf. Aktionäre bekommen
+  0,04 % des Werts ihrer Aktien pro Minute (Konto: "Dividenden an Aktionäre"). Hältst du unter 50 %, schrumpft der
+  Kreditrahmen auf 70 % (Kontrollverlust). Keine feindliche Übernahme, Rückkauf geht immer.
+- **Beteiligung und Übernahme** (im Reiter Aktien): ab 20 % einer NPC-Firma Dividende ×1,25. Mit Beteiligung kann man
+  alle übrigen Aktien kaufen (Kurs plus 30 %, 2 % Gebühr): die Firma wird Tochter, zahlt den vollen Gewinn (Dividende ×4),
+  zählt zum Vermögen und wird nicht mehr gehandelt. Eigene Fabriken kommen dadurch nicht dazu, nur Gewinn.
+- **Versicherungen** (Reiter, `src/sim/insurance.gd`): Brand (Hallen, Anlagen, Förderanlagen), Lieferkette (Lkw, Züge, Strassen,
+  Gleise, Umladestellen), Sturm (Strom). Schäden treffen zufällig (alle 70 bis 120 Minuten im Schnitt, nach 10 ruhigen
+  Minuten), 3 bis 12 % des Werts, höchstens 150'000 $, nie die ganze Firma. Police zahlt den Schaden minus Selbstbehalt
+  (10 bis 15 %), Prämie pro Minute auf den versicherten Wert. Meldung als Toast, Liste der Schadensfälle im Reiter.
+  Konto: "Versicherungsprämien", "Schäden", "Versicherungsleistung". Alle Zahlen Platzhalter in `region.json` `capital`.
+- Noch nicht: Beteiligung an einzelnen Fabriken/Minen, Rohstoff-Terminmarkt, Immobilien-Investments, Kursmeldungen.
 
 ## Strom
 - Fabriken brauchen eine **Stromleitung**. Sie läuft wie eine Strasse auf den
