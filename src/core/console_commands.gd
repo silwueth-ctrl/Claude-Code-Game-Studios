@@ -15,6 +15,7 @@ const HELP := {
 	"/pause, /resume": "Zeit anhalten oder weiterlaufen lassen",
 	"/debugstats": "Live-Zahlen über jeder Maschine (an/aus)",
 	"/showbottlenecks": "Blockierte und wartende Maschinen markieren (an/aus)",
+	"/skillpunkte <anzahl>": "Skillpunkte dazugeben (negativ: abziehen); ohne Zahl: Stand zeigen",
 	"/god": "/money infinite + /freebuild + /unlockall",
 	"/demo [stahl|pc|oel|kette|lager|stockwerke|musterhalle|bahn|halle|baukasten]": "Beispiel bauen: Stahlkette, PC-Endmontage mit Zulieferungen, Raffinerie mit Rohrleitungen und Paletten, zwei gekoppelte Fabriken (Stahl → Rohrwerk), Lagerhaus mit Regalen und Staplern, Hochofen im OG 1 mit Vertikal-Förderbändern, je Sektor eine Maschine in Stufe I–III (Gross), oder Zug-Docks mit Band-Kreuzungen, oder die Stahlkette in einer eingerichteten Halle mit Büro und Hof-Deko, oder alle Deko-Teile aus dem Gebäude-Baukasten",
 	"/demo referenz <produkt>": "Ganze Kette eines Referenzprodukts ab Rohstoff-Docks bauen, eine Fabrik pro Maschine, gekoppelt (pc, auto, elektroauto, smartphone, windkraftanlage, flugzeug, frachtschiff)",
@@ -98,6 +99,13 @@ func run(line: String, plot: FactoryPlot, cursor: Vector2i) -> String:
 		"/showbottlenecks":
 			world.show_bottlenecks = not world.show_bottlenecks
 			return "Engpass-Markierung %s." % ("an" if world.show_bottlenecks else "aus")
+		"/skillpunkte":
+			var sk := world.reg.skills
+			if not args.is_empty():
+				if not args[0].is_valid_int():
+					return "Anzahl ist keine ganze Zahl: %s" % args[0]
+				sk.add_bonus_points(int(args[0]))
+			return "Level %d, %d freie Skillpunkte (%d ausgegeben, %d Bonus)." % [world.skill_level(), world.skill_points_free(), sk.spent_total, sk.bonus_points]
 		"/god":
 			world.infinite_money = true
 			world.freebuild = true

@@ -1,0 +1,49 @@
+{
+  "_doc": "Skilltree (Konzept 'Skilltree: Maschinen verbessern'). Ein grosser Baum: Mitte -> Kategorie-Knoten -> Maschinen (nach Stufe verzweigt) -> um jede Maschine Kreise mit Verbesserungen. Alle Zahlen sind Platzhalter. Level kommt aus dem Gesamtumsatz, jedes Level gibt Skillpunkte. Ein Knoten freischalten kostet 1 Punkt und geht nur neben einem schon freigeschalteten Knoten, jede Stufe eines Kreises kostet 1 Punkt. value = 1 + sign * per_rank * Stufe. Kategorie-Kreise wirken auf alle Maschinen der Kategorie, Maschinen-Kreise nur auf diese eine Maschine; beide wirken zusammen.",
+  "levels": {"first_revenue": 15000, "growth": 1.18, "max": 60, "points_per_level": 1},
+  "ranks": 3,
+  "respec_cost_per_point": 2000,
+  "layout": {"leaf_spacing": 120, "hub_radius": 300, "ring_step": 220, "satellite_radius": 44},
+  "templates": {
+    "hub": {
+      "speed": {"name": "Geschwindigkeit", "short": "Tempo", "per_rank": 0.04, "sign": 1, "text": "Durchsatz +%d%%"},
+      "capacity": {"name": "Kapazität", "short": "Puffer", "per_rank": 0.08, "sign": 1, "text": "Puffer +%d%%"},
+      "efficiency": {"name": "Effizienz", "short": "Strom", "per_rank": 0.04, "sign": -1, "text": "Stromverbrauch -%d%%"},
+      "cost": {"name": "Baukosten", "short": "Preis", "per_rank": 0.03, "sign": -1, "text": "Baupreis -%d%%"}
+    },
+    "machine": {
+      "speed": {"name": "Geschwindigkeit", "short": "Tempo", "per_rank": 0.08, "sign": 1, "text": "Durchsatz +%d%%"},
+      "capacity": {"name": "Kapazität", "short": "Puffer", "per_rank": 0.15, "sign": 1, "text": "Puffer +%d%%"},
+      "efficiency": {"name": "Effizienz", "short": "Strom", "per_rank": 0.08, "sign": -1, "text": "Stromverbrauch -%d%%"},
+      "cost": {"name": "Baukosten", "short": "Preis", "per_rank": 0.06, "sign": -1, "text": "Baupreis -%d%%"}
+    },
+    "vehicle": {
+      "speed": {"name": "Fahrtempo", "short": "Tempo", "per_rank": 0.08, "sign": 1, "text": "Fahrtempo +%d%%"},
+      "capacity": {"name": "Ladekapazität", "short": "Fracht", "per_rank": 0.20, "sign": 1, "text": "Paletten pro Fahrt +%d%%"},
+      "load": {"name": "Ladezeit", "short": "Laden", "per_rank": 0.08, "sign": -1, "text": "Be- und Entladezeit -%d%%"},
+      "cost": {"name": "Kaufpreis", "short": "Preis", "per_rank": 0.06, "sign": -1, "text": "Fahrzeugpreis -%d%%"}
+    },
+    "stapler": {
+      "speed": {"name": "Fahrtempo", "short": "Tempo", "per_rank": 0.10, "sign": 1, "text": "Staplertempo +%d%%"},
+      "load": {"name": "Hubzeit", "short": "Heben", "per_rank": 0.10, "sign": -1, "text": "Aufnehmen/Absetzen -%d%%"}
+    }
+  },
+  "hubs": [
+    {"id": "Metall", "name": "Metall"},
+    {"id": "Mineralien & Bau", "name": "Mineralien & Bau"},
+    {"id": "Chemie & Kunststoff", "name": "Chemie & Kunststoff"},
+    {"id": "Elektronik", "name": "Elektronik"},
+    {"id": "Lebensmittel", "name": "Lebensmittel"},
+    {"id": "Holz, Papier & Textil", "name": "Holz, Papier & Textil"},
+    {"id": "Fahrzeugbau", "name": "Fahrzeugbau"},
+    {"id": "Energie & Schwerbau", "name": "Energie & Schwerbau"}
+  ],
+  "transport": {
+    "name": "Transport",
+    "nodes": [
+      {"id": "v:lkw", "name": "Lkw", "template": "vehicle"},
+      {"id": "v:zug", "name": "Güterzug", "template": "vehicle"},
+      {"id": "v:stapler", "name": "Stapler", "template": "stapler"}
+    ]
+  }
+}

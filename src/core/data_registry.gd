@@ -22,6 +22,7 @@ var plot_gap_cells: int = 4
 var balance: Dictionary = {}
 var visuals: Dictionary = {}         ## sector templates and palettes
 var region: Dictionary = {}          ## Phase-1 map region (region.json), empty if missing
+var skills := SkillTree.new()        ## Skilltree ranks and bonuses (skills.json)
 var errors: Array[String] = []
 var _prices: Dictionary = {}         ## product -> fixed unit price (memo)
 
@@ -57,7 +58,16 @@ func load_from_dir(dir: String = DEFAULT_DIR) -> bool:
 			region = rd
 		else:
 			errors.append("Kein gültiges JSON: %s/region.json" % dir)
-	return load_from_dicts(parsed["products"], parsed["machines"], parsed["balance"], parsed["plots"])
+	var ok := load_from_dicts(parsed["products"], parsed["machines"], parsed["balance"], parsed["plots"])
+	var st := FileAccess.get_file_as_string(dir + "/skills.json")
+	if not st.is_empty():
+		var sd: Variant = JSON.parse_string(st)
+		if typeof(sd) == TYPE_DICTIONARY:
+			skills.setup(sd, machines)
+		else:
+			errors.append("Kein gültiges JSON: %s/skills.json" % dir)
+			ok = false
+	return ok
 
 
 ## Loads from already-parsed dictionaries (used by tests).
@@ -150,7 +160,7 @@ func find_product(query: String) -> String:
 func machine_target_rates(machine_id: String, tier: int = 0) -> Dictionary:
 	var def: Dictionary = machines[machine_id]
 	var recipe: Dictionary = def["recipe"]
-	var speed := tier_speed(machine_id, tier)
+	var speed := tier_speed(machine_id, tier) * skills.machine_mult(machine_id, "speed")
 	var cycles_per_min := 60.0 / float(recipe["craft_time"]) * speed
 	var out := {}
 	for prod_id: String in recipe["outputs"]:
@@ -172,7 +182,7 @@ func machine_power_kw(machine_id: String, tier: int) -> float:
 		kw = float(bal("power", "kw_per_cell", 15.0)) * int(s[0]) * int(s[1])
 	var tiers := tiers_of(machine_id)
 	var speed := float(tiers[clampi(tier, 0, tiers.size() - 1)].get("speed", 1.0))
-	return kw * pow(speed, float(bal("power", "tier_exponent", 1.2)))
+	return kw * pow(speed, float(bal("power", "tier_exponent", 1.2))) * skills.machine_mult(machine_id, "efficiency")
 
 
 func tiers_of(machine_id: String) -> Array:

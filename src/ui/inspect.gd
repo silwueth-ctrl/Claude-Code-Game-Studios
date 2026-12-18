@@ -135,14 +135,16 @@ static func tech(ctx: Dictionary, w: WorldSim) -> String:
 			var tiers := reg.tiers_of(m.def_id)
 			t += _row("Grösse", "%d × %d Felder" % [m.size.x, m.size.y])
 			t += _row("Stufe", "%s (Tempo × %.2f)" % [tiers[m.tier]["name"], reg.tier_speed(m.def_id, m.tier)])
-			t += _row("Takt", "%.1f s pro Durchgang" % (float(recipe.get("craft_time", 1.0)) / reg.tier_speed(m.def_id, m.tier)))
+			var sk_speed := reg.skills.machine_mult(m.def_id, "speed")
+			t += _row("Takt", "%.1f s pro Durchgang" % (float(recipe.get("craft_time", 1.0)) / (reg.tier_speed(m.def_id, m.tier) * sk_speed)))
 			var tr := reg.machine_target_rates(m.def_id, m.tier)
 			for p: String in tr:
 				t += _row("Kapazität " + reg.display_name(p), "%.1f%s pro min" % [float(tr[p]), reg.unit(p)])
 			for p: String in recipe.get("inputs", {}):
-				var per_min := 60.0 / float(recipe.get("craft_time", 1.0)) * reg.tier_speed(m.def_id, m.tier) * float(recipe["inputs"][p])
+				var per_min := 60.0 / float(recipe.get("craft_time", 1.0)) * reg.tier_speed(m.def_id, m.tier) * sk_speed * float(recipe["inputs"][p])
 				t += _row("Braucht " + reg.display_name(p), "%.1f%s pro min" % [per_min, reg.unit(p)])
-			t += _row("Puffer", "Eingang %d · Ausgang %d" % [int(def.get("buffer", {}).get("input", 8)), int(def.get("buffer", {}).get("output", 6))])
+			var sk_cap := reg.skills.machine_mult(m.def_id, "capacity")
+			t += _row("Puffer", "Eingang %d · Ausgang %d" % [roundi(float(def.get("buffer", {}).get("input", 8)) * sk_cap), roundi(float(def.get("buffer", {}).get("output", 6)) * sk_cap)])
 			t += _row("Strom", "%.0f kW beim Arbeiten" % reg.machine_power_kw(m.def_id, m.tier))
 			if m.tier + 1 < tiers.size():
 				t += _row("Nächste Stufe", "%s für %s (Tempo × %.2f)" % [tiers[m.tier + 1]["name"], WorldSim.format_money(reg.upgrade_cost(m.def_id, m.tier)), reg.tier_speed(m.def_id, m.tier + 1)])
@@ -152,7 +154,7 @@ static func tech(ctx: Dictionary, w: WorldSim) -> String:
 			if eco:
 				t += _row("Arbeiter", "%d · Lohn %s pro min" % [eco.machine_workers(m.def_id), WorldSim.format_money(eco.machine_workers(m.def_id) * float(eco.cfg.get("wage_per_worker_min", 6.0)))])
 				t += _row("Unterhalt", "%s pro min" % WorldSim.format_money(w.invested(m) * rate))
-			t += _skill_note()
+			t += _skill_note(reg, [reg.skills.hub_of_machine(m.def_id), "m:" + m.def_id])
 		"dock":
 			var d := _dock(ctx, w)
 			if d == null:
@@ -199,11 +201,11 @@ static func tech(ctx: Dictionary, w: WorldSim) -> String:
 		"forklift":
 			var fl: Dictionary = reg.logistics.get("stapler", {})
 			t += _row("Tragkraft", "1 Palette")
-			t += _row("Tempo", "%.1f Felder pro s" % float(fl.get("speed_cells_per_s", 1.5)))
-			t += _row("Aufnehmen / Abstellen", "%.1f s" % float(fl.get("handle_time_s", 1.5)))
+			t += _row("Tempo", "%.1f Felder pro s" % (float(fl.get("speed_cells_per_s", 1.5)) * reg.skills.mult("v:stapler", "speed")))
+			t += _row("Aufnehmen / Abstellen", "%.1f s" % (float(fl.get("handle_time_s", 1.5)) * reg.skills.mult("v:stapler", "load")))
 			if fl.has("cost"):
 				t += _row("Preis", WorldSim.format_money(float(fl["cost"])))
-			t += _skill_note()
+			t += _skill_note(reg, ["v:stapler"])
 		"belt", "crossing":
 			var bal_speed := float(reg.bal("belt", "speed_cells_per_s", 0.5))
 			t += _row("Tempo", "%.1f Felder pro s" % bal_speed)
@@ -267,7 +269,7 @@ static func tech(ctx: Dictionary, w: WorldSim) -> String:
 			if not r.is_empty():
 				t += _row("Weg", "%d m · Umlauf %d s" % [int(float(r["length_m"])), int(w.fleet.cycle_s(r))])
 				t += _row("Kapazität Route", "%.1f Paletten pro min" % w.fleet.capacity_per_min(r))
-			t += _skill_note()
+			t += _skill_note(reg, ["v:lkw", "v:zug"])
 		"city":
 			var tc := w.city_by_id(int(ctx.get("id", 0)))
 			if tc == null:
@@ -283,8 +285,16 @@ static func _row(label: String, value: String) -> String:
 	return "[color={DIM}]%s[/color]  %s\n" % [label, value]
 
 
-static func _skill_note() -> String:
-	return "[color={DIM}]Skilltree-Boni: noch keine (der Skilltree kommt später).[/color]\n"
+## Skilltree row for the nodes [param ids]: the bonuses that act now, or a hint.
+static func _skill_note(reg: DataRegistry, ids: Array) -> String:
+	var parts: Array[String] = []
+	for id: String in ids:
+		var t := reg.skills.summary(id)
+		if not t.is_empty():
+			parts.append(("%s: " % reg.skills.node(id).get("name", "")) + t if ids.size() > 1 else t)
+	if parts.is_empty():
+		return "[color={DIM}]Skilltree-Boni: noch keine (Taste O).[/color]\n"
+	return _row("Skilltree", " · ".join(parts))
 
 
 static func _o(ctx: Dictionary) -> String:

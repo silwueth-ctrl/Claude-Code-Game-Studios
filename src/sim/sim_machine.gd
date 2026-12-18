@@ -34,6 +34,7 @@ var _recipe: Dictionary
 var _buf_in: int
 var _buf_out: int
 var _speed: float
+var _reg: DataRegistry
 
 
 func _init(p_id: int, p_def_id: String, p_origin: Vector2i, p_rotation: int, reg: DataRegistry, now: float) -> void:
@@ -43,6 +44,7 @@ func _init(p_id: int, p_def_id: String, p_origin: Vector2i, p_rotation: int, reg
 	rotation = p_rotation
 	size = reg.footprint(def_id, rotation)
 	var def: Dictionary = reg.machines[def_id]
+	_reg = reg
 	_recipe = def["recipe"]
 	_buf_in = int(def.get("buffer", {}).get("input", 8))
 	_buf_out = int(def.get("buffer", {}).get("output", 6))
@@ -80,7 +82,7 @@ func try_accept(product: String) -> bool:
 	var slot := slot_for(product)
 	if slot.is_empty() or liquid.has(slot):
 		return false
-	if int(in_buf[slot]) >= _buf_in:
+	if int(in_buf[slot]) >= _cap(_buf_in):
 		return false
 	in_buf[slot] = int(in_buf[slot]) + 1
 	return true
@@ -111,6 +113,11 @@ func out_count() -> int:
 	return n
 
 
+## Buffer size [param base] with the Skilltree capacity bonus of this machine's category.
+func _cap(base: int) -> int:
+	return roundi(float(base) * _reg.skills.machine_mult(def_id, "capacity"))
+
+
 ## Litres a liquid slot holds at most.
 func liquid_cap(slot: String) -> float:
 	var amt: int = int(_recipe["inputs"].get(slot, _recipe["outputs"].get(slot, 0)))
@@ -125,7 +132,7 @@ func _outputs_fit() -> bool:
 				return false
 		else:
 			add += int(_recipe["outputs"][p])
-	return add == 0 or out_count() + add <= _buf_out
+	return add == 0 or out_count() + add <= _cap(_buf_out)
 
 
 ## Fills liquid input slots from adjacent pipe networks.
@@ -159,7 +166,7 @@ func push_liquids(now: float) -> void:
 func step(dt: float, now: float) -> void:
 	if crafting:
 		if progress < 1.0:
-			progress += dt * _speed / float(_recipe["craft_time"])
+			progress += dt * _speed * _reg.skills.machine_mult(def_id, "speed") / float(_recipe["craft_time"])
 			busy_meter.add(now, dt)
 			state = State.WORKING
 		if progress >= 1.0:

@@ -133,8 +133,9 @@ func plot_at(world_cell: Vector2i) -> FactoryPlot:
 	return null
 
 
+## Build price of [param def_id], with the Skilltree discount of its category.
 func cost_of(def_id: String) -> float:
-	return float(reg.get_def(def_id).get("cost", 0.0))
+	return float(reg.get_def(def_id).get("cost", 0.0)) * reg.skills.machine_mult(def_id, "cost")
 
 
 ## Builds on the current floor of [param plot]; checks money. Returns ""
@@ -155,6 +156,46 @@ func build(plot: FactoryPlot, def_id: String, local: Vector2i, rotation: int) ->
 			return err
 	elif plot.sim.place(def_id, local, rotation) < 0:
 		return "Platzieren fehlgeschlagen"
+	_spend(cost, "bau")
+	return ""
+
+
+## Total revenue so far (sales to cities, traders and the grid); drives the Skilltree level.
+func skill_revenue() -> float:
+	if economy == null:
+		return trader_income
+	var sum := 0.0
+	for cat: String in ["stadt", "haendler", "strom_verkauf"]:
+		sum += maxf(float(economy.totals.get(cat, 0.0)), 0.0)
+	return sum
+
+
+func skill_level() -> int:
+	return reg.skills.level_for(skill_revenue())
+
+
+func skill_points_free() -> int:
+	return reg.skills.points_free(skill_revenue())
+
+
+## Buys the next rank of a skill circle. Returns "" or the reason it failed.
+func buy_skill(node_id: String, stat: String) -> String:
+	return reg.skills.buy(node_id, stat, skill_revenue())
+
+
+## Unlocks a node of the Skilltree. Returns "" or the reason it failed.
+func unlock_skill(node_id: String) -> String:
+	return reg.skills.unlock(node_id, skill_revenue())
+
+
+## Resets all skills for money. Returns "" or an error text.
+func respec_skills() -> String:
+	var cost := reg.skills.respec_cost()
+	if reg.skills.spent_total <= 0:
+		return "Nichts zurückzusetzen"
+	if not _free() and money < cost:
+		return "Nicht genug Geld (%s benötigt)" % format_money(cost)
+	reg.skills.respec()
 	_spend(cost, "bau")
 	return ""
 

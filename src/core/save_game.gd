@@ -23,6 +23,7 @@ static func capture(world: WorldSim) -> Dictionary:
 		"plots": [],
 		"links": [],
 		"time": world.time,
+		"skills": world.reg.skills.to_dict(),
 		"stats": world.stats.to_dict(["g:", "f", "mine:", "route:", "stadt", "prod:"]),
 		"site_income": world.site_income.duplicate(),
 	}
@@ -143,6 +144,7 @@ static func apply(world: WorldSim, data: Dictionary) -> String:
 			saved = [data["region"]["city"]]   # old save: one town
 		for i in mini(saved.size(), world.cities.size()):
 			world.cities[i].from_dict(saved[i])
+	world.reg.skills.from_dict(data.get("skills", {}))
 	world.stats.from_dict(data.get("stats", {}))
 	world.site_income = data.get("site_income", {}).duplicate()
 	world.plots_changed.emit()

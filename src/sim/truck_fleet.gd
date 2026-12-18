@@ -60,15 +60,20 @@ func vehicle_name(r: Dictionary = {}) -> String:
 
 
 func pallets_per_truck(r: Dictionary = {}) -> float:
-	return float(vcfg(r).get("pallets", 4))
+	return float(roundi(float(vcfg(r).get("pallets", 4)) * _skill("capacity", r)))
 
 
 func speed_mps(r: Dictionary = {}) -> float:
-	return float(vcfg(r).get("speed_kmh", 50.0)) / 3.6
+	return float(vcfg(r).get("speed_kmh", 50.0)) / 3.6 * _skill("speed", r)
 
 
 func truck_cost(r: Dictionary = {}) -> float:
-	return float(vcfg(r).get("cost", 12000.0))
+	return float(vcfg(r).get("cost", 12000.0)) * _skill("cost", r)
+
+
+## Skilltree factor of the truck or train node of route [param r] for [param stat] (1.0 without skills).
+func _skill(stat: String, r: Dictionary = {}) -> float:
+	return world.reg.skills.mult("v:zug" if mode_of(r) == MODE_TRAIN else "v:lkw", stat)
 
 
 ## Number of vehicles of [param mode] over all routes.
@@ -398,7 +403,7 @@ func _step_truck(r: Dictionary, t: Dictionary, dt: float) -> void:
 			var full := float(t["units"]) >= pallets_per_truck(r) - 0.001
 			var long := float(t["t"]) >= float(vc.get("max_wait_s", 20.0))
 			t["waiting"] = float(t["units"]) <= 0.0 and long
-			if float(t["t"]) >= float(vc.get("load_s", 8.0)) and (full or (long and float(t["units"]) > 0.0)):
+			if float(t["t"]) >= float(vc.get("load_s", 8.0)) * _skill("load", r) and (full or (long and float(t["units"]) > 0.0)):
 				t["state"] = "hin"
 				t["t"] = 0.0
 				t["waiting"] = false
@@ -410,7 +415,7 @@ func _step_truck(r: Dictionary, t: Dictionary, dt: float) -> void:
 			var before := float(t["units"])
 			_unload(r, t)
 			r["meter"].add(world.time, before - float(t["units"]))
-			var uc := float(vcfg(r).get("unload_s", 8.0))
+			var uc := float(vcfg(r).get("unload_s", 8.0)) * _skill("load", r)
 			t["waiting"] = float(t["units"]) > 0.001 and float(t["t"]) >= uc
 			if float(t["units"]) <= 0.001 and float(t["t"]) >= uc:
 				t["units"] = 0.0
