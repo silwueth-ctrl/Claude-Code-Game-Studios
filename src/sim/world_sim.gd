@@ -40,6 +40,7 @@ var fleet: TruckFleet = null   ## Phase 1 truck routes; null in the test area
 var scouts: ScoutFleet = null  ## Phase 2 scouts that find deposits; null in the test area
 var cities: Array[SimCity] = []   ## the towns of the region (index = city id); empty in the test area
 var grid: PowerGrid = null     ## Phase 1 power network; null in the test area
+var capital: CapitalMarket = null  ## Phase 2 loans, bonds and shares; null in the test area
 var time := 0.0                ## game seconds since start (world clock)
 var _cost_acc := 0.0
 var stats := StatsHistory.new()   ## time series for the Verlauf pages and dashboards
@@ -435,6 +436,8 @@ func running_costs() -> Dictionary:
 			out["lohn"] += float(pd.get("workers", 0)) * float(economy.cfg.get("wage_per_worker_min", 6.0))
 		out["strom"] = grid.import_cost_per_min(grid.import_kw)
 	out["zinsen"] = economy.interest(money)
+	if capital != null:
+		out["zinsen"] += capital.interest_per_min()
 	out["summe"] = float(out["lohn"]) + float(out["unterhalt"]) + float(out["zinsen"]) + float(out["strom"])
 	return out
 
@@ -457,6 +460,8 @@ func start_region() -> void:
 func make_region_parts() -> void:
 	fleet = TruckFleet.new(self, reg.region.get("truck", {}), reg.region.get("rail", {}).get("train", {}))
 	grid = PowerGrid.new(reg.region.get("power", {}))
+	if reg.region.has("capital"):
+		capital = CapitalMarket.new(reg.region["capital"])
 	scouts = ScoutFleet.new(self, reg.region.get("scout", {}))
 	scouts.deposit_found.connect(func(q: Vector2i) -> void: deposit_found.emit(q))
 	cities.clear()
@@ -1021,6 +1026,8 @@ func advance(dt: float) -> void:
 		for c in cities:
 			c.step(dt, time)
 		fleet.step(dt)
+		if capital != null:
+			capital.step(self, dt)
 		scouts.step(dt)
 	for p in plots:
 		if not p.edit_mode:
@@ -1092,6 +1099,9 @@ func asset_values() -> Dictionary:
 	if fleet != null:
 		out["lkw"] = fleet.vehicle_count(TruckFleet.MODE_TRUCK) * fleet.truck_cost()
 		out["zuege"] = fleet.vehicle_count(TruckFleet.MODE_TRAIN) * fleet.truck_cost({"mode": TruckFleet.MODE_TRAIN})
+	if capital != null:
+		out["anleihen"] = capital.bonds
+		out["aktien"] = capital.stock_value()
 	return out
 
 
@@ -1101,6 +1111,8 @@ func net_worth() -> float:
 	var a := asset_values()
 	for k: String in a:
 		v += float(a[k])
+	if capital != null:
+		v -= capital.loan_total()
 	return v
 
 

@@ -87,6 +87,27 @@
       "upkeep_per_min": 60
     }
   },
+  "capital": {
+    "seed": 4711,
+    "loans": {
+      "limit_share": 0.5, "limit_min": 100000, "limit_max": 2000000,
+      "term_min": 120, "rate_base": 0.0003, "rate_risk": 0.0003,
+      "steps": [25000, 100000, 500000]
+    },
+    "bonds": { "yield_per_min": 0.0002, "steps": [10000, 50000, 250000] },
+    "stocks": {
+      "fee": 0.01, "max_share": 0.4, "dividend_interval_min": 10,
+      "market_tick_s": 6, "history": 120,
+      "companies": [
+        { "id": "nordstahl", "name": "Nordstahl AG", "sector": "Stahl", "price": 84, "shares": 5000, "vol": 0.04, "beta": 1.0, "yield_per_min": 0.00035, "growth_per_min": 0.00010 },
+        { "id": "petrolux", "name": "Petrolux", "sector": "Öl und Benzin", "price": 132, "shares": 5000, "vol": 0.06, "beta": 1.2, "yield_per_min": 0.00040, "growth_per_min": 0.00008 },
+        { "id": "agrar", "name": "Agrar Union", "sector": "Nahrung", "price": 46, "shares": 5000, "vol": 0.02, "beta": 0.5, "yield_per_min": 0.00030, "growth_per_min": 0.00012 },
+        { "id": "windkraft", "name": "Windkraft Nord", "sector": "Energie", "price": 61, "shares": 5000, "vol": 0.05, "beta": 0.9, "yield_per_min": 0.00028, "growth_per_min": 0.00020 },
+        { "id": "chipco", "name": "Chip & Co", "sector": "Elektronik", "price": 210, "shares": 5000, "vol": 0.08, "beta": 1.5, "yield_per_min": 0.00015, "growth_per_min": 0.00030 },
+        { "id": "baukraft", "name": "Baukraft", "sector": "Zement und Bau", "price": 38, "shares": 5000, "vol": 0.03, "beta": 0.8, "yield_per_min": 0.00033, "growth_per_min": 0.00009 }
+      ]
+    }
+  },
   "economy": {
     "wage_per_worker_min": 6,
     "workers_per_cell": 0.5,

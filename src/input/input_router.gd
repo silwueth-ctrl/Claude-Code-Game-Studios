@@ -96,6 +96,8 @@ func _key(k: InputEventKey) -> void:
 			action.emit("toggle_stats")
 		KEY_L:
 			action.emit("toggle_sites")
+		KEY_N:
+			action.emit("toggle_capital")
 		KEY_J:
 			action.emit("toggle_chain")
 		KEY_O:

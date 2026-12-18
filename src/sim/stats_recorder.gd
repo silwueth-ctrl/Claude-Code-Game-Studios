@@ -50,6 +50,9 @@ func sample(w: WorldSim) -> void:
 		st.record("g:cashflow", inc - out, t)
 		st.record("g:vermoegen", w.net_worth(), t)
 		st.record("g:schulden", maxf(0.0, -w.money), t)
+		if w.capital != null:
+			st.record("g:kredite", w.capital.loan_total(), t)
+			st.record("g:wertpapiere", w.capital.securities_value(), t)
 		if w.grid != null:
 			st.record("g:strom_bedarf", w.grid.demand_kw, t)
 			st.record("g:strom_kraftwerke", w.grid.supply_kw, t)
