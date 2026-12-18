@@ -93,6 +93,21 @@ Phase 1 setzt die Fabriken aus Phase 0 in eine kleine Karten-Region. Konzept:
 - Code: `src/sim/sim_hub.gd`, Endpunkt `{"kind": "hub", "parcel"}` in `truck_fleet.gd`,
   `RoutePlanner.plan_multi`, Test `tests/unit/sim/hub_test.gd`. Bilder: `production/qa/evidence/phase2-umsteigen/`.
 
+## Scouts und Ressourcenfindung (Phase 2)
+- Vorkommen sind **unbekannt**, bis ein Scout daran vorbeifliegt: nicht sichtbar, kein Preisaufschlag,
+  keine Förderanlage möglich. Nur Vorkommen nahe der ersten Stadt (`scout.start_known_radius_parcels`)
+  sind von Anfang an bekannt. Die Zahl der gefundenen steht unter "Erkundung" links.
+- **Scout kaufen** (20'000 $, höchstens 4), dann Werkzeug **Scout losschicken** und eine Parzelle anklicken
+  (1'500 $ pro Einsatz). Der Scout fliegt gerade (über jedes Gelände, 150 km/h) hin und zur ersten Stadt
+  zurück und findet alles im Umkreis von 1,5 Parzellen um seinen Weg (türkiser Ring auf der Karte).
+  Meldung "Scout fand …" bei jedem Fund. Ein Scout im Einsatz lässt sich nicht umleiten. ✕ verkauft ihn (halber Preis).
+- Lohn und Unterhalt laufen wie bei Fahrzeugen. Zahlen in `region.json` unter `scout`; fehlt der Eintrag,
+  sind alle Vorkommen bekannt. Alte Spielstände ohne Scouts: alles bekannt.
+- Code: `src/sim/scout_fleet.gd`, `RegionMap.known` / `is_known` / `reveal*`, Test `tests/unit/sim/scout_test.gd`.
+  Tests und `--region` auf der Kommandozeile machen alle Vorkommen bekannt (`reveal_all`); `--scouts` lässt sie
+  verborgen, `--scout=x,y` kauft einen Scout und schickt ihn.
+- Noch nicht: Scouts mit Gebiet statt Punkt, Autopatrouille, Qualität/Menge der Vorkommen erst beim Fund sichtbar.
+
 ## Städte (Phase 2)
 - Die Karte (30×20 Parzellen) hat drei Städte: **Talstadt** (12'000 Einwohner),
   **Ostheim** (8'000, will viel Fisch, Benzin, Glas, Zement) und **Bergheim**

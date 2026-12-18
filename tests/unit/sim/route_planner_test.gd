@@ -8,6 +8,7 @@ const OSTHEIM := 1
 func _world() -> WorldSim:
 	var w := WorldSim.new(real_registry())
 	w.start_region()
+	w.region.reveal_all()
 	w.buy_parcel(FISH)
 	w.build_mine(FISH)
 	return w

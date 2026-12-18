@@ -9,6 +9,7 @@ const OIL := Vector2i(11, 11)      # rohoel, 1200 L per minute
 func _world() -> WorldSim:
 	var w := WorldSim.new(real_registry())
 	w.start_region()
+	w.region.reveal_all()
 	return w
 
 
