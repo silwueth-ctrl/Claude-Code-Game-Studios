@@ -27,6 +27,7 @@ var _truck_root: Node3D
 var _route_lines: MeshInstance3D
 var _route_sig := ""
 var selected_truck := -1          ## truck id highlighted (or -1)
+var _hub_piles: Dictionary = {}   ## parcel -> stock heap node of a Umladestelle
 var _power: Node3D                ## power lines, pylons, feed point, plants
 var _rotors: Array[Node3D] = []   ## wind turbine rotors (turn in _process)
 
@@ -82,7 +83,7 @@ func parcel_m() -> float:
 
 ## Rebuilds what depends on ownership and sites (owned frames, forest).
 func refresh() -> void:
-	var sig := "%s|%s|%s|%s|%s|%s|%s" % [region.owned.keys(), region.sites.keys(), region.mines.keys(), region.roads.size(), region.rails.size(), region.power_lines.keys(), region.plants.keys()]
+	var sig := "%s|%s|%s|%s|%s|%s|%s" % [region.owned.keys(), region.sites.keys(), region.mines.keys(), region.roads.size(), region.rails.size(), region.power_lines.keys(), region.plants.keys() + region.hubs.keys()]
 	if sig == _sig:
 		return
 	_sig = sig
@@ -98,6 +99,10 @@ func _process(delta: float) -> void:
 	_update_trucks()
 	for r in _rotors:
 		r.rotate_object_local(Vector3.FORWARD, delta * 1.6)
+	for hp: Vector2i in _hub_piles:
+		var hb: SimHub = region.hubs.get(hp)
+		if hb != null:
+			(_hub_piles[hp] as Node3D).scale = Vector3(1.0, 0.05 + 0.95 * clampf(hb.total_pallets() / maxf(hb.capacity_pallets, 1.0), 0.0, 1.0), 1.0)
 	for p: Vector2i in _piles:
 		var m: SimMine = region.mines.get(p)
 		if m != null:
@@ -298,12 +303,21 @@ func show_road_preview(a: Vector2i, b: Vector2i, ok: bool, kind: String = "road"
 
 ## Shows the segments a route plan would build ([param rail]: railway) in green;
 ## no segments hides it.
-func show_plan_preview(segments: Array, rail: bool) -> void:
-	if segments.is_empty():
+func show_plan_preview(segments: Array, rail: bool, rail_segments: Array = []) -> void:
+	if segments.is_empty() and rail_segments.is_empty():
 		_plan_preview.visible = false
 		return
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_preview_rects(st, segments, rail)
+	_preview_rects(st, rail_segments, true)
+	_plan_preview.mesh = st.commit()
+	_plan_preview.position.y = GROUND_Y + 0.3
+	_plan_preview.material_override = VisualFactory.material(Color(UiTheme.OK, 0.7), true, true)
+	_plan_preview.visible = true
+
+
+func _preview_rects(st: SurfaceTool, segments: Array, rail: bool) -> void:
 	var w := RAIL_W if rail else float(region.cfg.get("road", {}).get("width_m", 7.0))
 	var off := Vector3(RAIL_OFFSET, 0, RAIL_OFFSET) if rail else Vector3.ZERO
 	for seg: Vector3i in segments:
@@ -311,10 +325,6 @@ func show_plan_preview(segments: Array, rail: bool) -> void:
 		var pa := node_pos(ns[0]) + off
 		var pb := node_pos(ns[1]) + off
 		_rect(st, Rect2(Vector2(minf(pa.x, pb.x), minf(pa.z, pb.z)) - Vector2(w, w) * 0.5, Vector2(absf(pb.x - pa.x), absf(pb.z - pa.z)) + Vector2(w, w)))
-	_plan_preview.mesh = st.commit()
-	_plan_preview.position.y = GROUND_Y + 0.3
-	_plan_preview.material_override = VisualFactory.material(Color(UiTheme.OK, 0.7), true, true)
-	_plan_preview.visible = true
 
 
 func hide_road_preview() -> void:
@@ -624,6 +634,64 @@ func _build_sites() -> void:
 			_mine_node(node, region.mines[p], col)
 		else:
 			_deposit_node(node, p, col, reg.is_liquid(prod))
+	_hub_piles.clear()
+	for hp: Vector2i in region.hubs:
+		_hub_node(hp)
+
+
+## Umladestelle: concrete yard, a gantry crane, a heap of crates that grows with the stock.
+func _hub_node(hp: Vector2i) -> void:
+	var pm := parcel_m()
+	var node := Node3D.new()
+	node.position = Vector3((hp.x + 0.5) * pm, GROUND_Y, (hp.y + 0.5) * pm)
+	_sites.add_child(node)
+	var concrete := VisualFactory.material(Color("#7d8288"))
+	var steel := VisualFactory.material(Color("#4c5560"))
+	var accent := VisualFactory.material(UiTheme.ACCENT)
+	var slab := MeshInstance3D.new()
+	var sb := BoxMesh.new()
+	sb.size = Vector3(pm * 0.8, 0.5, pm * 0.8)
+	slab.mesh = sb
+	slab.material_override = concrete
+	slab.position.y = 0.25
+	node.add_child(slab)
+	for sx: float in [-12.0, 12.0]:
+		for sz: float in [-6.0, 6.0]:
+			var leg := MeshInstance3D.new()
+			var lb := BoxMesh.new()
+			lb.size = Vector3(1.0, 14.0, 1.0)
+			leg.mesh = lb
+			leg.material_override = steel
+			leg.position = Vector3(sx, 7.5, sz)
+			node.add_child(leg)
+	for sz: float in [-6.0, 6.0]:
+		var beam := MeshInstance3D.new()
+		var bb := BoxMesh.new()
+		bb.size = Vector3(25.0, 1.2, 1.2)
+		beam.mesh = bb
+		beam.material_override = accent
+		beam.position = Vector3(0, 14.5, sz)
+		node.add_child(beam)
+	var heap := Node3D.new()
+	heap.position = Vector3(0, 0.5, 0)
+	node.add_child(heap)
+	for i in 6:
+		var crate := MeshInstance3D.new()
+		var cb := BoxMesh.new()
+		cb.size = Vector3(5.0, 3.0, 5.0)
+		crate.mesh = cb
+		crate.material_override = VisualFactory.material(Color.from_hsv(0.08 + 0.1 * float(i % 3), 0.35, 0.72))
+		crate.position = Vector3(-7.0 + float(i % 3) * 7.0, 1.5 + (3.0 if i >= 3 else 0.0), 0.0)
+		heap.add_child(crate)
+	_hub_piles[hp] = heap
+	var lbl := Label3D.new()
+	lbl.text = region.hubs[hp].name
+	lbl.font_size = 96
+	lbl.pixel_size = 0.05
+	lbl.outline_size = 18
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.position = Vector3(0, 24.0, 0)
+	node.add_child(lbl)
 
 
 ## Unmined deposit: a few heaps (or a dark pool for a liquid) in the product colour.

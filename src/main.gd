@@ -93,7 +93,7 @@ var _delivered_seen: Dictionary = {}   ## "plot|product" already delivered once
 var _label_alpha := 1.0
 var _wheel_left := 0                   ## --wheel: steps still to turn
 var map_mode := false                  ## region: the map is shown, not a factory
-var map_tool := "select"               ## "select", "buy", "factory:<size>", "bp:<name>", "mine", "road", "road_remove", "power", "power_remove", "plant:<type>"
+var map_tool := "select"               ## "select", "buy", "factory:<size>", "bp:<name>", "mine", "hub", "road", "road_remove", "power", "power_remove", "plant:<type>"
 var map_selection := Vector2i(-1, -1)  ## chosen parcel on the map
 var _region_view: RegionView
 var _map_hud: MapHud
@@ -980,6 +980,11 @@ func _apply_cmdline() -> void:
 		elif a.begins_with("--power="):
 			var pw := a.split("=")[1].split(",")
 			world.build_power_line(Vector2i(int(pw[0]), int(pw[1])), Vector2i(int(pw[2]), int(pw[3])))
+		elif a.begins_with("--hub="):
+			var hh := a.split("=")[1].split(",")
+			var he := world.build_hub(Vector2i(int(hh[0]), int(hh[1])))
+			if not he.is_empty():
+				push_warning(he)
 		elif a.begins_with("--plant="):
 			var pp := a.split("=")[1].split(",")
 			world.build_plant(Vector2i(int(pp[0]), int(pp[1])), pp[2] if pp.size() > 2 else "windpark")
@@ -996,6 +1001,8 @@ func _apply_cmdline() -> void:
 						eps.append({"kind": "mine", "parcel": Vector2i(int(nums[0]), int(nums[1]))})
 					"city":
 						eps.append({"kind": "city", "id": int(nums[0]) if not nums.is_empty() else 0})
+					"hub":
+						eps.append({"kind": "hub", "parcel": Vector2i(int(nums[0]), int(nums[1]))})
 					"dock":
 						var pl := world.plot_by_id(int(world.region.sites.get(Vector2i(int(nums[0]), int(nums[1])), -1)))
 						var dk: SimDock = pl.ground().dock_at(Vector2i(int(nums[2]), int(nums[3]))) if pl else null
@@ -1020,7 +1027,10 @@ func _apply_cmdline() -> void:
 			for part: String in pparts:
 				var kv := part.split(":")
 				var nums := kv[1].split(",")
-				pe.append({"kind": "mine", "parcel": Vector2i(int(nums[0]), int(nums[1]))} if kv[0] == "mine" else {"kind": "city", "id": int(nums[0])})
+				if kv[0] == "mine" or kv[0] == "hub":
+					pe.append({"kind": kv[0], "parcel": Vector2i(int(nums[0]), int(nums[1]))})
+				else:
+					pe.append({"kind": "city", "id": int(nums[0])})
 			_make_plan(pe[0], pe[1])
 		elif a.begins_with("--plansel="):
 			_plan_select(int(a.split("=")[1]))
@@ -1183,6 +1193,8 @@ func _setup_region_ui() -> void:
 			_feedback(e, "Fabrik abgerissen, Hallenpreis zurück", "abreissen"))
 		_map_hud.mine_remove_requested.connect(func(q: Vector2i) -> void:
 			_feedback(world.remove_mine(q), "Förderanlage abgerissen, Preis zurück", "abreissen"))
+		_map_hud.hub_remove_requested.connect(func(q: Vector2i) -> void:
+			_feedback(world.remove_hub(q), "Umladestelle abgerissen, Preis zurück", "abreissen"))
 		_map_hud.plant_remove_requested.connect(func(q: Vector2i) -> void:
 			_feedback(world.remove_plant(q), "Kraftwerk abgerissen, Preis zurück", "abreissen"))
 		_map_hud.route_from_chosen.connect(func(ep: Dictionary, mode: String) -> void:
@@ -1190,7 +1202,7 @@ func _setup_region_ui() -> void:
 			route_mode = mode
 			route_pick_plot = -1
 			set_map_tool("select")
-			_hud.toast("Ziel anklicken: Fabrik oder Stadt"))
+			_hud.toast("Ziel anklicken: Fabrik, Umladestelle oder Stadt"))
 		_map_hud.route_to_chosen.connect(_finish_route)
 		_map_hud.route_auto_chosen.connect(func(ep: Dictionary) -> void:
 			route_from = ep
@@ -1332,6 +1344,8 @@ func _tool_error(p: Vector2i) -> String:
 			return ""
 		"mine":
 			return world.region.mine_error(p)
+	if map_tool == "hub":
+		return world.region.hub_error(p)
 	if map_tool.begins_with("plant:"):
 		return world.region.plant_error(p)
 	var size_id := map_tool.substr(8) if map_tool.begins_with("factory:") else String(world.blueprints.get_layout(map_tool.substr(3)).get("size_id", ""))
@@ -1502,7 +1516,10 @@ func _map_click(screen: Vector2) -> void:
 			elif p in world.region.city_parcels:
 				_finish_route({"kind": "city", "id": world.region.city_at(p)})
 				return
-	if map_tool == "select" or (map_tool == "mine" and world.region.mines.has(p)) or (map_tool.begins_with("plant:") and world.region.plants.has(p)):
+			elif world.region.hubs.has(p):
+				_finish_route({"kind": "hub", "parcel": p})
+				return
+	if map_tool == "select" or (map_tool == "mine" and world.region.mines.has(p)) or (map_tool == "hub" and world.region.hubs.has(p)) or (map_tool.begins_with("plant:") and world.region.plants.has(p)):
 		map_selection = world.region.site_parcel(int(world.region.sites[p])) if world.region.sites.has(p) else p
 		_region_view.show_selection(map_selection, _site_span(p))
 		_map_hud.refresh()
@@ -1530,6 +1547,13 @@ func _map_apply_tool(p: Vector2i, quiet: bool, tool: String = "") -> void:
 			map_selection = p
 			_region_view.show_selection(p)
 			_feedback("", "Förderanlage gebaut: %s" % _reg.display_name(world.region.mines[p].product), "bauen")
+			return
+	elif t == "hub":
+		err = world.build_hub(p)
+		if err.is_empty():
+			map_selection = p
+			_region_view.show_selection(p)
+			_feedback("", "%s gebaut. Mit Strasse und Gleis anschliessen." % world.region.hubs[p].name, "bauen")
 			return
 	elif t.begins_with("plant:"):
 		err = world.build_plant(p, t.substr(6))
@@ -1608,7 +1632,7 @@ func _show_plan_preview() -> void:
 		_region_view.show_plan_preview([], false)
 		return
 	var p: Dictionary = (route_plan["plans"] as Array)[int(route_plan["sel"])]
-	_region_view.show_plan_preview(p["segments"], p["mode"] == TruckFleet.MODE_TRAIN)
+	_region_view.show_plan_preview(p["segments"], p["mode"] == TruckFleet.MODE_TRAIN, p.get("rail_segments", []))
 
 
 func _plan_select(i: int) -> void:
@@ -1633,7 +1657,7 @@ func _plan_confirm() -> void:
 	var p: Dictionary = (route_plan["plans"] as Array)[int(route_plan["sel"])]
 	var res := planner.apply(p, route_plan["from"], route_plan["to"])
 	if String(res[1]).is_empty():
-		_feedback("", "%s gebaut: %s → %s" % [("Zugroute" if p["mode"] == "zug" else "Lkw-Route"), world.fleet.endpoint_name(route_plan["from"]), world.fleet.endpoint_name(route_plan["to"])], "bauen")
+		_feedback("", "%s gebaut: %s → %s" % [("Umsteige-Route" if p["mode"] == RoutePlanner.MODE_MULTI else ("Zugroute" if p["mode"] == "zug" else "Lkw-Route")), world.fleet.endpoint_name(route_plan["from"]), world.fleet.endpoint_name(route_plan["to"])], "bauen")
 		route_plan = {}
 		_show_plan_preview()
 	else:

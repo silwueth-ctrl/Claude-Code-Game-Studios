@@ -60,7 +60,7 @@ Phase 1 setzt die Fabriken aus Phase 0 in eine kleine Karten-Region. Konzept:
 - Zahlen in `region.json` unter `rail` (Platzhalter). Ohne den Eintrag `rail.train`
   gibt es keine Züge.
 - Noch nicht drin: Flugzeuge, Zugbahnhöfe als eigene Gebäude (jedes Gebäude am Gleis
-  ist schon eine Haltestelle), Umsteigen zwischen Lkw und Zug, Fahrpläne.
+  ist schon eine Haltestelle), Fahrpläne.
 
 ## Automatischer Routenplaner (Phase 2)
 - Förderanlage oder Ausgangs-Dock wählen → **"Automatische Route …"**, dann Ziel anklicken
@@ -73,7 +73,25 @@ Phase 1 setzt die Fabriken aus Phase 0 in eine kleine Karten-Region. Konzept:
   fehlenden Abschnitte, kauft die Fahrzeuge und legt die Route an; zu wenig Geld = nichts passiert.
   Abbrechen mit "Abbrechen", Esc oder Rechtsklick.
 - Code: `src/sim/route_planner.gd` (`plan_all`, `plan`, `apply`), Test `tests/unit/sim/route_planner_test.gd`.
-- Noch nicht: Umsteigen Lkw ↔ Zug auf einer Route, Planen mit eigenem Zwischenhalt, Flugzeuge.
+- Umsteigen Lkw ↔ Zug: siehe nächster Abschnitt. Noch nicht: mehr als ein Umsteigen pro Route, Flugzeuge.
+
+## Umladestelle: Umsteigen zwischen Lkw und Zug (Phase 2)
+- **Bauen:** Werkzeug "Umladestelle" (40'000 $, 3 Arbeiter, 10 $/min) auf eine eigene freie Parzelle.
+  Sie braucht Strasse **und** Gleis an ihrem Rand (Infopanel zeigt beides). Abreissen gibt den Preis
+  zurück, Routen dorthin werden mit entfernt. Zahlen: `region.json` → `hub`.
+- **Hof:** Fahrzeuge laden hier ab, die nächste Route lädt wieder auf. Platz 40 Paletten; ist er voll,
+  wartet das anliefernde Fahrzeug. Die Umladestelle erzeugt nichts und kauft nichts.
+- **Von Hand:** Route Förderanlage/Dock → Umladestelle (Lkw oder Zug), dann Umladestelle → Fabrik/Stadt
+  mit der anderen Fahrzeugart ("Neue Lkw-Route von hier" im Infopanel der Umladestelle).
+  Die Quellrate der zweiten Route ist, was die ersten anliefern.
+- **Automatisch:** Der Routenplaner zeigt zusätzlich bis zu zwei **Umsteigepläne** (Lkw → Zug oder
+  Zug → Lkw) über jede vorhandene Umladestelle und über eine neue auf der eigenen freien Parzelle mit dem
+  kleinsten Umweg (Kosten der Umladestelle sind im Plan). Fahrzeit = beide Abschnitte plus Ab- und Aufladen.
+  Existiert ein Abschnitt als Route schon, kauft der Plan dafür keine Fahrzeuge. Fahrzeugzahl pro
+  Abschnitt nach der Quellrate; − / + gibt es für Umsteigepläne noch nicht. Ohne eigenes freies Land und
+  ohne Umladestelle gibt es keinen Umsteigeplan.
+- Code: `src/sim/sim_hub.gd`, Endpunkt `{"kind": "hub", "parcel"}` in `truck_fleet.gd`,
+  `RoutePlanner.plan_multi`, Test `tests/unit/sim/hub_test.gd`. Bilder: `production/qa/evidence/phase2-umsteigen/`.
 
 ## Städte (Phase 2)
 - Die Karte (30×20 Parzellen) hat drei Städte: **Talstadt** (12'000 Einwohner),
