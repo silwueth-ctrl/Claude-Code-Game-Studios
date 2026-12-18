@@ -89,6 +89,7 @@ var ambience: FactoryAmbience
 var problems := Problems.new()
 var capital_panel: CapitalPanel   ## Bank & Börse window (region only)
 var dash: Dashboards          ## statistics menu, site list, factory statistics, mini display
+var skill_panel: SkillPanel   ## Skilltree screen
 var chain_view: ChainView     ## full-screen production chain overview
 var overlays: MapOverlays     ## switchable map overlays (region only)
 var _sun: DirectionalLight3D
@@ -154,6 +155,9 @@ func _ready() -> void:
 	chain_view = ChainView.new()
 	dl.add_child(chain_view)
 	chain_view.setup(self)
+	skill_panel = SkillPanel.new()
+	dl.add_child(skill_panel)
+	skill_panel.setup(self)
 	_connect_input()
 	_connect_hud()
 	_focus_plot(current_plot)
@@ -270,6 +274,7 @@ func _connect_hud() -> void:
 		selection = {}
 		_focus_plot(current_plot))
 	_hud.map_requested.connect(enter_map)
+	_hud.skills_requested.connect(func() -> void: skill_panel.toggle())
 	_hud.finance_toggled.connect(func(on: bool) -> void:
 		if _map_hud:
 			_map_hud.show_finance(on))
@@ -474,9 +479,14 @@ func _on_action(a: String) -> void:
 		if current_plot != null and not map_mode:
 			dash.toggle("plot", current_plot.id)
 		return
-	elif a == "tool_select" and (chain_view.visible or dash.is_open() or capital_panel.is_open()):
+	elif a == "toggle_skills":
+		if not _hud.console_open():
+			skill_panel.toggle()
+		return
+	elif a == "tool_select" and (chain_view.visible or dash.is_open() or skill_panel.visible or capital_panel.is_open()):
 		capital_panel.close_window()
 		chain_view.close()
+		skill_panel.close()
 		dash.close_window()
 		dash.rename.close()
 		return
@@ -1114,6 +1124,18 @@ func _apply_cmdline() -> void:
 			dash.open("plot", current_plot.id)
 		elif a == "--sites":
 			dash.open("sites")
+		elif a.begins_with("--skills"):
+			# --skills (overview) or --skills=<branch> (detail); gives a few points and buys some ranks for the picture
+			world.reg.skills.add_bonus_points(40)
+			for id: String in ["hub:Metall", "m:hochofen", "hub:Elektronik", "hub:transport", "v:lkw", "v:stapler"]:
+				world.unlock_skill(id)
+			for st: String in ["speed", "speed", "capacity", "efficiency"]:
+				world.buy_skill("m:hochofen", st)
+			world.buy_skill("hub:Metall", "speed")
+			world.buy_skill("v:lkw", "speed")
+			skill_panel.open()
+			if a.contains("="):
+				skill_panel.focus_node(a.split("=")[1])
 		elif a.begins_with("--chain="):
 			chain_view.open(a.split("=")[1])
 		elif a.begins_with("--rename="):
@@ -1165,7 +1187,7 @@ func _apply_cmdline() -> void:
 # --- Phase 1: region map ----------------------------------------------------
 
 func _over_ui(screen: Vector2) -> bool:
-	if dash.is_over_ui(screen) or capital_panel.is_over_ui(screen) or chain_view.visible:
+	if dash.is_over_ui(screen) or capital_panel.is_over_ui(screen) or chain_view.visible or skill_panel.visible:
 		return true
 	return _hud.is_over_ui(screen) or (_map_hud != null and _map_hud.visible and _map_hud.is_over_ui(screen))
 
