@@ -16,6 +16,7 @@ func _lay_rails(w: WorldSim) -> void:
 func _world() -> WorldSim:
 	var w := WorldSim.new(real_registry())
 	w.start_region()
+	w.region.reveal_all()
 	return w
 
 
@@ -34,6 +35,7 @@ func test_rail_is_its_own_network_and_not_at_lake_or_mountain() -> void:
 func test_rail_costs_money_and_upkeep() -> void:
 	var w := WorldSim.new(real_registry())
 	w.start_region()
+	w.region.reveal_all()
 	var before := w.money
 	var r: Array = w.build_rail(Vector2i(4, 2), Vector2i(6, 2))
 	check_near(before - w.money, 2.0 * w.rail_cost(), 0.01, "zwei Abschnitte kosten")

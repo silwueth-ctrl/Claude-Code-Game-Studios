@@ -52,7 +52,7 @@ static func capture(world: WorldSim) -> Dictionary:
 		for hb: SimHub in world.region.hubs.values():
 			hubs.append({"x": hb.parcel.x, "y": hb.parcel.y, "name": hb.name, "stock": hb.stock.duplicate(), "in": hb.moved_in, "out": hb.moved_out})
 		out["region"] = {"hubs": hubs, "owned": owned, "sites": sites, "mines": mines, "roads": roads, "rails": rails, "power_lines": lines, "plants": plants, "economy": world.economy.to_dict(), "capital": world.capital.to_dict() if world.capital != null else {},
-			"routes": world.fleet.to_list(), "city": world.cities[0].to_dict() if not world.cities.is_empty() else {}, "cities": world.cities.map(func(c: SimCity) -> Dictionary: return c.to_dict())}
+			"routes": world.fleet.to_list(), "known": world.region.known.keys().map(func(q: Vector2i) -> Array: return [q.x, q.y]), "scouts": world.scouts.to_list(), "city": world.cities[0].to_dict() if not world.cities.is_empty() else {}, "cities": world.cities.map(func(c: SimCity) -> Dictionary: return c.to_dict())}
 	for p: FactoryPlot in world.plots:
 		var e := {
 			"id": p.id, "name": p.name, "size_id": p.size_id,
@@ -89,6 +89,12 @@ static func apply(world: WorldSim, data: Dictionary) -> String:
 		world.economy = Economy.new(world.reg, world.reg.region)
 		world.economy.from_dict(rd.get("economy", {}))
 		world.make_region_parts()
+		if rd.has("known"):
+			world.region.known.clear()
+			for q: Array in rd["known"]:
+				world.region.reveal(Vector2i(int(q[0]), int(q[1])))
+		else:
+			world.region.reveal_all()   # save from before the scouts: everything stays known
 		for q: Array in rd.get("owned", []):
 			world.region.owned[Vector2i(int(q[0]), int(q[1]))] = true
 		for q: Array in rd.get("sites", []):
@@ -149,6 +155,7 @@ static func apply(world: WorldSim, data: Dictionary) -> String:
 		world.fleet.from_list(data["region"].get("routes", []))
 		if world.capital != null:
 			world.capital.from_dict(data["region"].get("capital", {}))
+		world.scouts.from_list(data["region"].get("scouts", []))
 		var saved: Array = data["region"].get("cities", [])
 		if saved.is_empty() and data["region"].has("city") and not world.cities.is_empty():
 			saved = [data["region"]["city"]]   # old save: one town
