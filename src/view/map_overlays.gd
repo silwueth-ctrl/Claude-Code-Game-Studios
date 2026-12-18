@@ -32,6 +32,7 @@ const LABEL_H := 24.0
 var world: WorldSim
 var problems: Problems
 var on: Dictionary = {}          ## layer -> true
+var label_alpha := 1.0           ## see [method set_label_alpha]
 var _nodes: Dictionary = {}      ## layer -> Node3D
 var _t := 0.0
 
@@ -52,6 +53,21 @@ func set_layer(layer: String, enabled: bool) -> void:
 	else:
 		on.erase(layer)
 	_build(layer)
+
+
+## Fades all labels (zoom level of detail): 1 = fully visible, 0 = hidden.
+func set_label_alpha(a: float) -> void:
+	label_alpha = a
+	for n: Node3D in _nodes.values():
+		for l: Node in n.get_children():
+			if l is Label3D:
+				_fade(l as Label3D)
+
+
+func _fade(l: Label3D) -> void:
+	l.modulate.a = label_alpha
+	l.outline_modulate.a = label_alpha
+	l.visible = label_alpha > 0.02
 
 
 func is_on(layer: String) -> bool:
@@ -97,6 +113,8 @@ func _build(layer: String) -> void:
 			_fluss(n)
 		"strom":
 			_strom(n)
+	if label_alpha < 1.0:
+		set_label_alpha(label_alpha)
 
 
 ## Coloured parcel tiles: [[parcel, span, Color]].

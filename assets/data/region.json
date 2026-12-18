@@ -159,6 +159,14 @@
     "upkeep_per_min": 0.5,
     "width_m": 7.0
   },
+  "hub": {
+    "_doc": "Phase 2: Umladestelle (Umsteigen zwischen Lkw und Zug). Steht auf einer eigenen Parzelle, braucht Strasse und Gleis. Lkw und Züge laden dort ab und die nächste Route lädt wieder auf. cost: Bau (Abriss gibt ihn zurück), upkeep_per_min und workers: laufende Kosten, capacity_pallets: Lagerplatz im Hof. Platzhalter.",
+    "name": "Umladestelle",
+    "cost": 40000,
+    "upkeep_per_min": 10,
+    "workers": 3,
+    "capacity_pallets": 40
+  },
   "planner": {
     "_doc": "Phase 2: automatischer Routenplaner. max_vehicles: so viele Fahrzeuge schlägt er höchstens pro Route vor (nach der Quellrate). Platzhalter.",
     "max_vehicles": 12
