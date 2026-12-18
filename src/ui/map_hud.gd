@@ -15,6 +15,11 @@ signal finance_closed
 signal route_from_chosen(ep: Dictionary, mode: String)    ## start planning a route here ("lkw" or "zug")
 signal route_to_chosen(ep: Dictionary)      ## finish it with this target
 signal route_cancelled
+signal route_auto_chosen(ep: Dictionary)      ## let the route planner find the way from here
+signal plan_selected(index: int)
+signal plan_vehicles_changed(delta: int)
+signal plan_confirmed
+signal plan_cancelled
 signal route_trucks_changed(route_id: int, delta: int)
 signal route_removed(route_id: int)
 signal rename_requested(site_key: String)
@@ -335,6 +340,7 @@ func _refresh_info() -> void:
 	var plot: FactoryPlot = w.plot_by_id(int(w.region.sites[p])) if w.region.sites.has(p) else null
 	var mine: SimMine = w.region.mines.get(p)
 	var sig := "%s|%s|%s|%s|%d|%d|%d|%d|%s|%d|%s|%d|%d|%d" % [p, w.region.owned.has(p), plot.edit_mode if plot else "-", plot.floors.size() if plot else 0, int(w.money) / 500, w.region.roads.size() + w.region.rails.size() * 1000, w.region.power_lines.size(), w.region.plants.size(), w.region.plants.get(p, {}).get("name", ""), int(mine.stock) if mine else -1, game.route_from, game.map_truck, game.route_pick_plot, int(w.time)]
+	sig += "|%s" % _plan_sig()
 	_tabs.set_context(_map_context(), w)
 	_tabs.refresh_pages()
 	sig += "|%d|%d" % [w.fleet.routes.size(), w.fleet.truck_count()]
@@ -345,6 +351,9 @@ func _refresh_info() -> void:
 	_sig = sig
 	for c in _info_box.get_children():
 		c.queue_free()
+	if not (game.route_plan as Dictionary).is_empty():
+		_plan_card()
+		return
 	if not (game.route_from as Dictionary).is_empty():
 		_route_banner()
 		if int(game.route_pick_plot) >= 0:
@@ -508,7 +517,8 @@ func _route_banner() -> void:
 	box.add_theme_stylebox_override("panel", UiTheme.card(Color(UiTheme.ACCENT, 0.22)))
 	var v := VBoxContainer.new()
 	box.add_child(v)
-	v.add_child(_label("Neue %s ab %s" % ["Zugroute" if game.route_mode == "zug" else "Lkw-Route", w.fleet.endpoint_name(game.route_from)], false, 14))
+	var kind := "Automatische Route" if game.route_mode == "auto" else ("Neue Zugroute" if game.route_mode == "zug" else "Neue Lkw-Route")
+	v.add_child(_label("%s ab %s" % [kind, w.fleet.endpoint_name(game.route_from)], false, 14))
 	v.add_child(_label("Ziel anklicken: eine Fabrik (dann Eingangs-Dock wählen) oder die Stadt.", true, 12))
 	var c := _center_button("Abbrechen")
 	c.pressed.connect(func() -> void: route_cancelled.emit())
@@ -526,10 +536,82 @@ func _routes_here(ep: Dictionary, start_text: String, train_text: String = "") -
 		var b := _center_button(start_text)
 		b.pressed.connect(func() -> void: route_from_chosen.emit(ep, TruckFleet.MODE_TRUCK))
 		_info_box.add_child(b)
+		var ba := _center_button("Automatische Route …")
+		ba.pressed.connect(func() -> void: route_auto_chosen.emit(ep))
+		_info_box.add_child(ba)
 		if not train_text.is_empty() and w.has_trains():
 			var bt := _center_button(train_text)
 			bt.pressed.connect(func() -> void: route_from_chosen.emit(ep, TruckFleet.MODE_TRAIN))
 			_info_box.add_child(bt)
+
+
+func _plan_sig() -> String:
+	var plan: Dictionary = game.route_plan
+	if plan.is_empty():
+		return "-"
+	var sig := "%d" % int(plan["sel"])
+	for p: Dictionary in plan["plans"]:
+		sig += "/%d,%d,%s" % [int(p["vehicles"]), int(p["new_count"]), p["affordable"]]
+	return sig
+
+
+## The route planner's proposal: one card per mode (best first), vehicle count,
+## missing segments, costs; build or cancel.
+func _plan_card() -> void:
+	var w: WorldSim = game.world
+	var f: TruckFleet = w.fleet
+	var plan: Dictionary = game.route_plan
+	var plans: Array = plan["plans"]
+	var sel := int(plan["sel"])
+	_info_box.add_child(_label("Routenplan", false, 16))
+	_info_box.add_child(_label("%s → %s" % [f.endpoint_name(plan["from"]), f.endpoint_name(plan["to"])], true, 12))
+	var first_ok := true
+	for i in plans.size():
+		var p: Dictionary = plans[i]
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", UiTheme.card(Color(UiTheme.ACCENT, 0.22) if i == sel else UiTheme.PANEL_2))
+		var v := VBoxContainer.new()
+		card.add_child(v)
+		var ok := String(p["error"]).is_empty()
+		var head := "%s%s" % [("Zug" if p["mode"] == "zug" else "Lkw"), ("  ·  schnellste" if ok and first_ok else "")]
+		if ok:
+			first_ok = false
+		v.add_child(_label(head, false, 14))
+		if not ok:
+			v.add_child(_rich("[color=#%s]%s[/color]" % [UiTheme.BAD.to_html(false), p["error"]]))
+		else:
+			var cap_ok := float(p["per_vehicle_per_min"]) * int(p["vehicles"]) >= float(p["source_per_min"]) * 0.98
+			var col := UiTheme.OK if cap_ok else UiTheme.WAIT
+			var txt := "Fahrzeit [b]%.0f s[/b] · Weg %.0f m\n" % [p["travel_s"], p["length_m"]]
+			txt += "Neu: [b]%d[/b] Abschnitte (%s), vorhanden %d\n" % [p["new_count"], WorldSim.format_money(p["infra_cost"]), p["reused_count"]]
+			txt += "%d × %s (%s) · [color=#%s]%.1f[/color] von %.1f Pal./min" % [p["vehicles"], p["vehicle"], WorldSim.format_money(p["vehicle_cost"]), col.to_html(false), float(p["per_vehicle_per_min"]) * int(p["vehicles"]), p["source_per_min"]]
+			v.add_child(_rich(txt))
+			var sb := _center_button("Diesen Plan wählen")
+			sb.visible = i != sel
+			sb.pressed.connect(func() -> void: plan_selected.emit(i))
+			v.add_child(sb)
+		_info_box.add_child(card)
+	var cur: Dictionary = plans[sel]
+	if String(cur["error"]).is_empty():
+		var h := HBoxContainer.new()
+		var minus := _center_button("− %s" % cur["vehicle"])
+		minus.disabled = int(cur["vehicles"]) <= 1
+		minus.pressed.connect(func() -> void: plan_vehicles_changed.emit(-1))
+		h.add_child(minus)
+		var plus := _center_button("+ %s" % cur["vehicle"])
+		plus.disabled = int(cur["vehicles"]) >= int(w.region.cfg.get("planner", {}).get("max_vehicles", 12))
+		plus.pressed.connect(func() -> void: plan_vehicles_changed.emit(1))
+		h.add_child(plus)
+		_info_box.add_child(h)
+		var go := _center_button("Bauen und kaufen  ·  %s" % WorldSim.format_money(cur["total_cost"]))
+		go.disabled = not bool(cur["affordable"])
+		go.pressed.connect(func() -> void: plan_confirmed.emit())
+		_info_box.add_child(go)
+		if not bool(cur["affordable"]):
+			_info_box.add_child(_label("Nicht genug Geld für diesen Plan.", true, 12))
+	var c := _center_button("Abbrechen")
+	c.pressed.connect(func() -> void: plan_cancelled.emit())
+	_info_box.add_child(c)
 
 
 ## One route: names, trucks with − / +, rate against the source, delete.

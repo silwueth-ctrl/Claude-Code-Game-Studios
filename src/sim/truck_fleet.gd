@@ -149,6 +149,24 @@ func _dock(ep: Dictionary) -> SimDock:
 
 ## Why a route from [param from] to [param to] cannot be set up, or "".
 func route_error(from: Dictionary, to: Dictionary, mode: String = MODE_TRUCK) -> String:
+	var err := endpoint_error(from, to, mode)
+	if not err.is_empty():
+		return err
+	var rail := mode == MODE_TRAIN
+	var a := endpoint_site(from)
+	var b := endpoint_site(to)
+	if not world.region.site_connected(a[0], a[1], rail):
+		return "%s hat %s" % [endpoint_name(from), "kein Gleis" if rail else "keine Strasse"]
+	if not world.region.site_connected(b[0], b[1], rail):
+		return "%s hat %s" % [endpoint_name(to), "kein Gleis" if rail else "keine Strasse"]
+	if _find_path(from, to, mode).is_empty():
+		return "Keine %s zwischen Start und Ziel" % ("Gleisverbindung" if rail else "Strassenverbindung")
+	return ""
+
+
+## Like [method route_error] but only about the two ends and duplicates, not
+## about roads or rails: what the route planner checks before it plans the way.
+func endpoint_error(from: Dictionary, to: Dictionary, mode: String = MODE_TRUCK) -> String:
 	if mode == MODE_TRAIN and train_cfg.is_empty():
 		return "Keine Züge in diesem Spiel"
 	match String(from.get("kind", "")):
@@ -177,14 +195,6 @@ func route_error(from: Dictionary, to: Dictionary, mode: String = MODE_TRUCK) ->
 	for r in routes:
 		if r["from"] == from and r["to"] == to and mode_of(r) == mode:
 			return "Diese Route gibt es schon: dort %s dazukaufen" % ("Züge" if rail else "Lkw")
-	var a := endpoint_site(from)
-	var b := endpoint_site(to)
-	if not world.region.site_connected(a[0], a[1], rail):
-		return "%s hat %s" % [endpoint_name(from), "kein Gleis" if rail else "keine Strasse"]
-	if not world.region.site_connected(b[0], b[1], rail):
-		return "%s hat %s" % [endpoint_name(to), "kein Gleis" if rail else "keine Strasse"]
-	if _find_path(from, to, mode).is_empty():
-		return "Keine %s zwischen Start und Ziel" % ("Gleisverbindung" if rail else "Strassenverbindung")
 	return ""
 
 

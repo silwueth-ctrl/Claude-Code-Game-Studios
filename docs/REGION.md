@@ -62,6 +62,19 @@ Phase 1 setzt die Fabriken aus Phase 0 in eine kleine Karten-Region. Konzept:
 - Noch nicht drin: Flugzeuge, Zugbahnhöfe als eigene Gebäude (jedes Gebäude am Gleis
   ist schon eine Haltestelle), Umsteigen zwischen Lkw und Zug, Fahrpläne.
 
+## Automatischer Routenplaner (Phase 2)
+- Förderanlage oder Ausgangs-Dock wählen → **"Automatische Route …"**, dann Ziel anklicken
+  (Fabrik + Eingangs-Dock oder Stadt). Es wird noch nichts gebaut.
+- Das Spiel macht pro Fahrzeugart (Lkw, Zug) einen **Plan**: kürzester Weg (kürzeste Fahrzeit),
+  bei gleicher Länge der mit den meisten vorhandenen Abschnitten. Es zeigt Fahrzeit, wie viele
+  Strassen- bzw. Gleisabschnitte **fehlen** (grün auf der Karte) mit Preis, Fahrzeugzahl (nach der
+  Rate der Quelle, höchstens `planner.max_vehicles`) und die Gesamtkosten. Der schnellste Plan steht oben.
+- Anpassen vor dem Bestätigen: Plan wählen, Fahrzeuge mit − / +. "Bauen und kaufen" baut die
+  fehlenden Abschnitte, kauft die Fahrzeuge und legt die Route an; zu wenig Geld = nichts passiert.
+  Abbrechen mit "Abbrechen", Esc oder Rechtsklick.
+- Code: `src/sim/route_planner.gd` (`plan_all`, `plan`, `apply`), Test `tests/unit/sim/route_planner_test.gd`.
+- Noch nicht: Umsteigen Lkw ↔ Zug auf einer Route, Planen mit eigenem Zwischenhalt, Flugzeuge.
+
 ## Städte (Phase 2)
 - Die Karte (30×20 Parzellen) hat drei Städte: **Talstadt** (12'000 Einwohner),
   **Ostheim** (8'000, will viel Fisch, Benzin, Glas, Zement) und **Bergheim**
@@ -119,5 +132,5 @@ Phase 1 setzt die Fabriken aus Phase 0 in eine kleine Karten-Region. Konzept:
 - Alle Zahlen sind Platzhalter in `region.json`.
 
 ## Noch nicht drin
-- Konkurrenz, schwankende Preise, Schrumpfen von Städten, Umspannwerk nur bei Talstadt, automatischer Routenplaner, Kraftwerke aus dem Produkt
+- Konkurrenz, schwankende Preise, Schrumpfen von Städten, Umspannwerk nur bei Talstadt, Kraftwerke aus dem Produkt
   Windkraftanlage. Alle Zahlen sind Platzhalter.

@@ -138,6 +138,10 @@
     "upkeep_per_min": 0.5,
     "width_m": 7.0
   },
+  "planner": {
+    "_doc": "Phase 2: automatischer Routenplaner. max_vehicles: so viele Fahrzeuge schlägt er höchstens pro Route vor (nach der Quellrate). Platzhalter.",
+    "max_vehicles": 12
+  },
   "rail": {
     "_doc": "Phase 2: Gleise laufen wie Strassen auf den Parzellengrenzen (Preis und Unterhalt pro Abschnitt), sind aber ein eigenes Netz und dürfen neben einer Strasse liegen; nicht an See oder Berg. Eine Förderanlage, Fabrik oder Stadt hat Gleisanschluss, wenn ein Gleis ihren Rand berührt. train: Güterzug einer Zugroute (Preis, Ladung in Paletten, Tempo, Lade-/Entladezeit, Abfahrt spätestens nach max_wait_s mit Teilladung, Personal, Unterhalt). Ein Zug lädt ein Vielfaches eines Lkw, ist schneller, kostet aber viel mehr und braucht teure Gleise. Platzhalter.",
     "cost_per_segment": 6000,
