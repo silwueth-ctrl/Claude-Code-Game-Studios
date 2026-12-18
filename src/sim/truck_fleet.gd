@@ -8,14 +8,14 @@ extends RefCounted
 ## not collide. Endpoints:
 ##   {"kind": "mine", "parcel": Vector2i}
 ##   {"kind": "dock", "plot": int, "dock": int}
-##   {"kind": "city"}
+##   {"kind": "city", "id": town id}
 
 const STATES := {
 	"laden": "lädt an der Quelle",
 	"hin": "fährt zum Ziel",
 	"entladen": "lädt ab",
 	"zurueck": "fährt zurück",
-	"keine_strasse": "keine Strassenverbindung",
+	"keine_strasse": "keine Verbindung",
 }
 
 ## The world (held weakly: the world owns the fleet).
@@ -24,8 +24,9 @@ var world: WorldSim:
 		return _wr.get_ref() as WorldSim
 var _wr: WeakRef
 var cfg: Dictionary               ## region.json "truck"
+var train_cfg: Dictionary         ## region.json "rail" → "train" (Phase 2); empty = no trains
 var routes: Array[Dictionary] = []
-## Route: {"id", "from", "to", "path": Array[Vector2i], "length_m", "trucks": Array[Dictionary],
+## Route: {"id", "mode": "lkw" or "zug", "from", "to", "path": Array[Vector2i], "length_m", "trucks": Array[Dictionary],
 ##   "moved": float (pieces/litres delivered), "meter": RateMeter (pallets delivered)}
 ## Truck: {"id", "state", "t", "cargo": Array[Dictionary] (items {"p","n","pal"}), "units": pallets loaded,
 ##   "waiting": bool (could not go on: nothing to load or target full)}
@@ -33,22 +34,50 @@ var _next_route := 1
 var _next_truck := 1
 var _roads_sig := ""
 
+const MODE_TRUCK := "lkw"
+const MODE_TRAIN := "zug"
 
-func _init(w: WorldSim, truck_cfg: Dictionary) -> void:
+
+func _init(w: WorldSim, truck_cfg: Dictionary, rail_train_cfg: Dictionary = {}) -> void:
 	_wr = weakref(w)
 	cfg = truck_cfg
+	train_cfg = rail_train_cfg
 
 
-func pallets_per_truck() -> float:
-	return float(cfg.get("pallets", 4))
+## Mode of route [param r] ("lkw" for a route without the key, e.g. old saves).
+static func mode_of(r: Dictionary) -> String:
+	return String(r.get("mode", MODE_TRUCK))
 
 
-func speed_mps() -> float:
-	return float(cfg.get("speed_kmh", 50.0)) / 3.6
+## Vehicle settings (truck or train) for route [param r] ({} = truck).
+func vcfg(r: Dictionary = {}) -> Dictionary:
+	return train_cfg if mode_of(r) == MODE_TRAIN and not train_cfg.is_empty() else cfg
 
 
-func truck_cost() -> float:
-	return float(cfg.get("cost", 12000.0))
+## "Lkw" or "Zug".
+func vehicle_name(r: Dictionary = {}) -> String:
+	return "Zug" if mode_of(r) == MODE_TRAIN else "Lkw"
+
+
+func pallets_per_truck(r: Dictionary = {}) -> float:
+	return float(vcfg(r).get("pallets", 4))
+
+
+func speed_mps(r: Dictionary = {}) -> float:
+	return float(vcfg(r).get("speed_kmh", 50.0)) / 3.6
+
+
+func truck_cost(r: Dictionary = {}) -> float:
+	return float(vcfg(r).get("cost", 12000.0))
+
+
+## Number of vehicles of [param mode] over all routes.
+func vehicle_count(mode: String) -> int:
+	var n := 0
+	for r in routes:
+		if mode_of(r) == mode:
+			n += (r["trucks"] as Array).size()
+	return n
 
 
 ## Statistics key of the site at endpoint [param ep]: "f<plot>", "mine:<x>_<y>" or "stadt".
@@ -59,7 +88,7 @@ static func site_key(ep: Dictionary) -> String:
 			return "mine:%d_%d" % [p.x, p.y]
 		"dock":
 			return "f%d" % int(ep["plot"])
-	return "stadt"
+	return "stadt%d" % int(ep.get("id", 0))
 
 
 func truck_count() -> int:
@@ -84,7 +113,7 @@ func endpoint_site(ep: Dictionary) -> Array:
 				return [Vector2i.ZERO, 0]
 			return [reg.site_parcel(plot.id), world.economy.hall_span(plot.size_id)]
 		"city":
-			return reg.city_site()
+			return reg.city_site(int(ep.get("id", 0)))
 	return [Vector2i.ZERO, 0]
 
 
@@ -108,7 +137,8 @@ func endpoint_name(ep: Dictionary) -> String:
 				return "%s · Dock (weg)" % plot.name
 			return "%s · %s %d" % [plot.name, "Eingang" if d.is_input else "Ausgang", d.id]
 		"city":
-			return world.city.name if world.city else "Stadt"
+			var c := world.city_by_id(int(ep.get("id", 0)))
+			return c.name if c else "Stadt"
 	return "?"
 
 
@@ -118,7 +148,9 @@ func _dock(ep: Dictionary) -> SimDock:
 
 
 ## Why a route from [param from] to [param to] cannot be set up, or "".
-func route_error(from: Dictionary, to: Dictionary) -> String:
+func route_error(from: Dictionary, to: Dictionary, mode: String = MODE_TRUCK) -> String:
+	if mode == MODE_TRAIN and train_cfg.is_empty():
+		return "Keine Züge in diesem Spiel"
 	match String(from.get("kind", "")):
 		"mine":
 			if not world.region.mines.has(from["parcel"]):
@@ -137,42 +169,46 @@ func route_error(from: Dictionary, to: Dictionary) -> String:
 			if String(from.get("kind", "")) == "dock" and int(from["plot"]) == int(to["plot"]):
 				return "Start und Ziel liegen in derselben Fabrik"
 		"city":
-			if world.city == null:
+			if world.city_by_id(int(to.get("id", 0))) == null:
 				return "Keine Stadt"
 		_:
 			return "Ziel muss ein Eingangs-Dock oder die Stadt sein"
+	var rail := mode == MODE_TRAIN
 	for r in routes:
-		if r["from"] == from and r["to"] == to:
-			return "Diese Route gibt es schon: dort Lkw dazukaufen"
+		if r["from"] == from and r["to"] == to and mode_of(r) == mode:
+			return "Diese Route gibt es schon: dort %s dazukaufen" % ("Züge" if rail else "Lkw")
 	var a := endpoint_site(from)
 	var b := endpoint_site(to)
-	if not world.region.site_connected(a[0], a[1]):
-		return "%s hat keine Strasse" % endpoint_name(from)
-	if not world.region.site_connected(b[0], b[1]):
-		return "%s hat keine Strasse" % endpoint_name(to)
-	if _find_path(from, to).is_empty():
-		return "Keine Strassenverbindung zwischen Start und Ziel"
+	if not world.region.site_connected(a[0], a[1], rail):
+		return "%s hat %s" % [endpoint_name(from), "kein Gleis" if rail else "keine Strasse"]
+	if not world.region.site_connected(b[0], b[1], rail):
+		return "%s hat %s" % [endpoint_name(to), "kein Gleis" if rail else "keine Strasse"]
+	if _find_path(from, to, mode).is_empty():
+		return "Keine %s zwischen Start und Ziel" % ("Gleisverbindung" if rail else "Strassenverbindung")
 	return ""
 
 
-func _find_path(from: Dictionary, to: Dictionary) -> Array[Vector2i]:
+func _find_path(from: Dictionary, to: Dictionary, mode: String = MODE_TRUCK) -> Array[Vector2i]:
 	var a := endpoint_site(from)
 	var b := endpoint_site(to)
 	if int(a[1]) == 0 or int(b[1]) == 0:
 		return []
-	return world.region.road_path(world.region.site_road_nodes(a[0], a[1]), world.region.site_road_nodes(b[0], b[1]))
+	var rail := mode == MODE_TRAIN
+	return world.region.road_path(world.region.site_road_nodes(a[0], a[1], rail), world.region.site_road_nodes(b[0], b[1], rail), rail)
 
 
 # --- Routes and trucks -----------------------------------------------------------
 
-## Sets up a route with one truck (bought now). Returns [route or {}, error].
-func add_route(from: Dictionary, to: Dictionary) -> Array:
-	var err := route_error(from, to)
-	if err.is_empty() and not world.can_pay(truck_cost()):
-		err = "Nicht genug Geld für einen Lkw (%s)" % WorldSim.format_money(truck_cost())
+## Sets up a route with one vehicle (bought now); [param mode] is "lkw" or "zug".
+## Returns [route or {}, error].
+func add_route(from: Dictionary, to: Dictionary, mode: String = MODE_TRUCK) -> Array:
+	var err := route_error(from, to, mode)
+	var probe := {"mode": mode}
+	if err.is_empty() and not world.can_pay(truck_cost(probe)):
+		err = "Nicht genug Geld für %s (%s)" % ["einen Zug" if mode == MODE_TRAIN else "einen Lkw", WorldSim.format_money(truck_cost(probe))]
 	if not err.is_empty():
 		return [{}, err]
-	var r := {"id": _next_route, "from": from, "to": to, "path": [] as Array[Vector2i], "length_m": 0.0,
+	var r := {"id": _next_route, "mode": mode, "from": from, "to": to, "path": [] as Array[Vector2i], "length_m": 0.0,
 		"trucks": [] as Array[Dictionary], "moved": 0.0, "meter": RateMeter.new(300.0, world.time)}
 	_next_route += 1
 	routes.append(r)
@@ -182,11 +218,11 @@ func add_route(from: Dictionary, to: Dictionary) -> Array:
 	return [r, ""]
 
 
-## Buys one more truck for [param r]. Returns "" or an error.
+## Buys one more vehicle for [param r]. Returns "" or an error.
 func add_truck(r: Dictionary) -> String:
-	if not world.can_pay(truck_cost()):
-		return "Nicht genug Geld für einen Lkw (%s)" % WorldSim.format_money(truck_cost())
-	world.pay(truck_cost(), "bau")
+	if not world.can_pay(truck_cost(r)):
+		return "Nicht genug Geld für %s (%s)" % ["einen Zug" if mode_of(r) == MODE_TRAIN else "einen Lkw", WorldSim.format_money(truck_cost(r))]
+	world.pay(truck_cost(r), "bau")
 	(r["trucks"] as Array).append(_new_truck())
 	return ""
 
@@ -201,20 +237,20 @@ func _new_truck() -> Dictionary:
 func remove_truck(r: Dictionary) -> String:
 	var trucks: Array = r["trucks"]
 	if trucks.size() <= 1:
-		return "Der letzte Lkw geht nur mit der ganzen Route"
+		return "Der letzte %s geht nur mit der ganzen Route" % vehicle_name(r)
 	# The one that is closest to home: prefer an empty one at the source.
 	var best := trucks.size() - 1
 	for i in trucks.size():
 		if trucks[i]["state"] == "laden" and float(trucks[i]["units"]) == 0.0:
 			best = i
 	trucks.remove_at(best)
-	world.pay(-truck_cost(), "bau")
+	world.pay(-truck_cost(r), "bau")
 	return ""
 
 
 ## Removes route [param r] and sells all its trucks back.
 func remove_route(r: Dictionary) -> void:
-	world.pay(-truck_cost() * (r["trucks"] as Array).size(), "bau")
+	world.pay(-truck_cost(r) * (r["trucks"] as Array).size(), "bau")
 	routes.erase(r)
 	_mark_docks()
 
@@ -235,7 +271,7 @@ func route_by_id(id: int) -> Dictionary:
 	return {}
 
 
-## Routes touching endpoint [param ep] (as start or target).
+## Routes touching endpoint [param ep] (as start or target), trucks and trains.
 func routes_at(ep: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for r in routes:
@@ -258,7 +294,7 @@ func update_paths() -> void:
 
 
 func _update_path(r: Dictionary) -> void:
-	var path := _find_path(r["from"], r["to"])
+	var path := _find_path(r["from"], r["to"], mode_of(r))
 	r["path"] = path
 	var pm := world.region.parcel_cells * VisualFactory.CELL
 	# Road segments plus the way in and out of both sites.
@@ -267,18 +303,19 @@ func _update_path(r: Dictionary) -> void:
 
 ## One-way driving time of route [param r] in seconds.
 func travel_s(r: Dictionary) -> float:
-	return float(r["length_m"]) / speed_mps()
+	return float(r["length_m"]) / speed_mps(r)
 
 
 ## Seconds for one round trip (load, drive, unload, drive back).
 func cycle_s(r: Dictionary) -> float:
-	return float(cfg.get("load_s", 8.0)) + float(cfg.get("unload_s", 8.0)) + 2.0 * travel_s(r)
+	var c := vcfg(r)
+	return float(c.get("load_s", 8.0)) + float(c.get("unload_s", 8.0)) + 2.0 * travel_s(r)
 
 
 ## Pallets per minute the trucks of [param r] can carry at most.
 func capacity_per_min(r: Dictionary) -> float:
 	var c := cycle_s(r)
-	return (r["trucks"] as Array).size() * pallets_per_truck() / c * 60.0 if c > 0.0 else 0.0
+	return (r["trucks"] as Array).size() * pallets_per_truck(r) / c * 60.0 if c > 0.0 else 0.0
 
 
 ## Pallets per minute the source of [param r] gives (a mine's rate; for a dock
@@ -326,7 +363,7 @@ func _mark_docks() -> void:
 
 func step(dt: float) -> void:
 	prune()
-	var sig := "%d|%d" % [world.region.roads.size(), world.region.roads.hash()]
+	var sig := "%d|%d|%d|%d" % [world.region.roads.size(), world.region.roads.hash(), world.region.rails.size(), world.region.rails.hash()]
 	if sig != _roads_sig:
 		_roads_sig = sig
 		update_paths()
@@ -347,10 +384,11 @@ func _step_truck(r: Dictionary, t: Dictionary, dt: float) -> void:
 			t["t"] = 0.0
 		"laden":
 			_load(r, t)
-			var full := float(t["units"]) >= pallets_per_truck() - 0.001
-			var long := float(t["t"]) >= float(cfg.get("max_wait_s", 20.0))
+			var vc := vcfg(r)
+			var full := float(t["units"]) >= pallets_per_truck(r) - 0.001
+			var long := float(t["t"]) >= float(vc.get("max_wait_s", 20.0))
 			t["waiting"] = float(t["units"]) <= 0.0 and long
-			if float(t["t"]) >= float(cfg.get("load_s", 8.0)) and (full or (long and float(t["units"]) > 0.0)):
+			if float(t["t"]) >= float(vc.get("load_s", 8.0)) and (full or (long and float(t["units"]) > 0.0)):
 				t["state"] = "hin"
 				t["t"] = 0.0
 				t["waiting"] = false
@@ -362,8 +400,9 @@ func _step_truck(r: Dictionary, t: Dictionary, dt: float) -> void:
 			var before := float(t["units"])
 			_unload(r, t)
 			r["meter"].add(world.time, before - float(t["units"]))
-			t["waiting"] = float(t["units"]) > 0.001 and float(t["t"]) >= float(cfg.get("unload_s", 8.0))
-			if float(t["units"]) <= 0.001 and float(t["t"]) >= float(cfg.get("unload_s", 8.0)):
+			var uc := float(vcfg(r).get("unload_s", 8.0))
+			t["waiting"] = float(t["units"]) > 0.001 and float(t["t"]) >= uc
+			if float(t["units"]) <= 0.001 and float(t["t"]) >= uc:
 				t["units"] = 0.0
 				t["cargo"] = [] as Array[Dictionary]
 				t["state"] = "zurueck"
@@ -379,7 +418,7 @@ func _units(item: Dictionary) -> float:
 
 
 func _load(r: Dictionary, t: Dictionary) -> void:
-	var room := pallets_per_truck() - float(t["units"])
+	var room := pallets_per_truck(r) - float(t["units"])
 	if room <= 0.001:
 		return
 	var from: Dictionary = r["from"]
@@ -414,10 +453,13 @@ func _unload(r: Dictionary, t: Dictionary) -> void:
 	var to: Dictionary = r["to"]
 	var cargo: Array = t["cargo"]
 	if String(to["kind"]) == "city":
+		var town := world.city_by_id(int(to.get("id", 0)))
+		if town == null:
+			return
 		var i := 0
 		while i < cargo.size():
 			var it: Dictionary = cargo[i]
-			var res: Array = world.city.deliver(String(it["p"]), float(it["n"]), world.time)
+			var res: Array = town.deliver(String(it["p"]), float(it["n"]), world.time)
 			if float(res[0]) > 0.0:
 				world.pay(-float(res[1]), "stadt")
 				world.credit_site(site_key(r["from"]), float(res[1]))
@@ -505,6 +547,8 @@ func _ep_to_save(ep: Dictionary) -> Dictionary:
 func _ep_from_save(d: Dictionary) -> Dictionary:
 	var out := {"kind": String(d.get("kind", ""))}
 	match out["kind"]:
+		"city":
+			out["id"] = int(d.get("id", 0))
 		"mine":
 			out["parcel"] = Vector2i(int(d["parcel"][0]), int(d["parcel"][1]))
 		"dock":
@@ -522,7 +566,7 @@ func _ep_from_save(d: Dictionary) -> Dictionary:
 func to_list() -> Array:
 	var out := []
 	for r in routes:
-		out.append({"from": _ep_to_save(r["from"]), "to": _ep_to_save(r["to"]), "trucks": (r["trucks"] as Array).size(), "moved": r["moved"]})
+		out.append({"mode": mode_of(r), "from": _ep_to_save(r["from"]), "to": _ep_to_save(r["to"]), "trucks": (r["trucks"] as Array).size(), "moved": r["moved"]})
 	return out
 
 
@@ -530,7 +574,7 @@ func to_list() -> Array:
 func from_list(list: Array) -> void:
 	routes.clear()
 	for e: Dictionary in list:
-		var r := {"id": _next_route, "from": _ep_from_save(e["from"]), "to": _ep_from_save(e["to"]), "path": [] as Array[Vector2i],
+		var r := {"id": _next_route, "mode": String(e.get("mode", MODE_TRUCK)), "from": _ep_from_save(e["from"]), "to": _ep_from_save(e["to"]), "path": [] as Array[Vector2i],
 			"length_m": 0.0, "trucks": [] as Array[Dictionary], "moved": float(e.get("moved", 0.0)), "meter": RateMeter.new(300.0, world.time)}
 		_next_route += 1
 		for i in int(e.get("trucks", 1)):

@@ -1,4 +1,4 @@
-# Region (Phase 1): Karte, Land, Rohstoffe, Strassen, Lkw, Stadt
+# Region (Phase 1 und 2): Karte, Land, Rohstoffe, Strassen, Lkw, Städte
 
 Phase 1 setzt die Fabriken aus Phase 0 in eine kleine Karten-Region. Konzept:
 `design/CONCEPT.md`, Abschnitt "Phase 1 – Weltkarte & Gesamt-Loop".
@@ -9,7 +9,7 @@ Phase 1 setzt die Fabriken aus Phase 0 in eine kleine Karten-Region. Konzept:
 - Für Tests/Bilder: `godot --path . -- --region` (weitere Optionen oben in `src/main.gd`).
 
 ## Karte
-- Die Region (`assets/data/region.json`) besteht aus Parzellen (24×24 Zellen à 2×2 m).
+- Die Region (`assets/data/region.json`, 30×20 Parzellen) besteht aus Parzellen (24×24 Zellen à 2×2 m).
   Gelände pro Parzelle als Zeichen in `map`: Wiese, Wald (teurer), See, Berg, Stadt.
 - **Land kaufen:** Werkzeug "Land kaufen", Klick oder Ziehen über Parzellen.
   Preis = Grundpreis × Gelände × Nähe zur Stadt. Leere Parzellen lassen sich zum
@@ -43,12 +43,46 @@ Phase 1 setzt die Fabriken aus Phase 0 in eine kleine Karten-Region. Konzept:
 - Fehlt die Strasse, bleibt der Lkw stehen ("keine Strasse").
 - Übersicht aller Routen: "Lkw-Routen" links. Klick auf einen Lkw zeigt Ladung und Ziel.
 
-## Stadt (Talstadt)
-- Die Stadt hat einen Bedarf pro Minute (Brot, Stahl, Ziegel, Benzin …, je 1000
-  Einwohner). Offener Bedarf wächst bis auf 10 Minuten.
+## Gleise und Züge (Phase 2)
+- **Gleis ziehen / abreissen:** wie Strassen von Ecke zu Ecke entlang der Parzellengrenzen
+  (6'000 $ pro Abschnitt, Unterhalt 1 $/min), nicht an See oder Berg. Gleise sind ein
+  eigenes Netz und liegen neben der Strasse (auf der anderen Seite als Stromleitungen).
+- Förderanlage, Fabrik oder Stadt hat **Gleisanschluss**, wenn ein Gleis ihren Rand
+  berührt. Das Infopanel zeigt es unter "Gleis".
+- **Zugroute:** wie die Lkw-Route ("Neue Zugroute von hier" bei Förderanlage oder
+  Ausgangs-Dock, Ziel anklicken), aber nur über Gleise. Ein Güterzug lädt 24 Paletten
+  (Lkw 4), fährt 90 km/h (Lkw 50), kostet 90'000 $ (Lkw 12'000 $) plus 12 $/min Unterhalt
+  und 2 Arbeiter. Er lohnt sich bei viel Fracht und langen Wegen. Mehr Züge mit "+ Zug".
+- Eine Route hat entweder Lkw oder Züge (`mode` "lkw" oder "zug"); dieselbe Verbindung
+  darf es einmal als Lkw- und einmal als Zugroute geben.
+- Auf der Karte fährt der Zug sichtbar auf dem Gleis (Lok und drei Waggons), anklickbar
+  wie ein Lkw. In "Vermögen" zählen Gleise und Züge als eigene Posten.
+- Zahlen in `region.json` unter `rail` (Platzhalter). Ohne den Eintrag `rail.train`
+  gibt es keine Züge.
+- Noch nicht drin: Flugzeuge, Zugbahnhöfe als eigene Gebäude (jedes Gebäude am Gleis
+  ist schon eine Haltestelle), Umsteigen zwischen Lkw und Zug, Fahrpläne.
+
+## Städte (Phase 2)
+- Die Karte (30×20 Parzellen) hat drei Städte: **Talstadt** (12'000 Einwohner),
+  **Ostheim** (8'000, will viel Fisch, Benzin, Glas, Zement) und **Bergheim**
+  (5'000, will Stahl und Stahlbleche, zahlt mehr). Eine Stadt sind zusammenhängende
+  Parzellen mit dem Zeichen `S`, Reihenfolge der Städte = Lesereihenfolge auf der Karte.
+- Jede Stadt hat einen Bedarf pro Minute (je 1000 Einwohner). Offener Bedarf wächst
+  bis auf 10 Minuten.
 - Lieferung per Lkw = Verkauf: die Stadt nimmt bis zum offenen Bedarf und zahlt
-  den festen Preis (Händlerpreis × 3). Den Rest nimmt der Lkw wieder mit.
-- Stadt anklicken zeigt Bedarf, Preis, wie viel gedeckt ist und die Routen dorthin.
+  den festen Preis (Händlerpreis × Preisfaktor der Stadt). Den Rest nimmt der Lkw wieder mit.
+- **Wachstum:** sind mindestens die Hälfte der Waren zur Hälfte gedeckt (letzte
+  5 Minuten), wächst die Stadt um 1 % pro Minute, höchstens auf das 3-fache der Start-
+  bevölkerung. Der Bedarf wächst mit. Schrumpfen gibt es noch nicht.
+- **Sonderaufträge:** etwa alle 25 Minuten wünscht sich eine Stadt 20 Minuten Bedarf
+  einer Ware auf einmal, Bonus ×1,5 auf den Preis, 30 Minuten Zeit. Lieferungen
+  gehen zuerst in den Auftrag, der Rest in den normalen Bedarf. Verpasst: kein Bonus,
+  keine Strafe.
+- Stadt anklicken zeigt Bedarf, Preis, Wachstum, Sonderauftrag und die Routen dorthin.
+  Statistik → Stadt zeigt alle Städte, Karten-Overlays "Nachfrage" und "Finanzen"
+  zeigen sie einzeln. Routen enden bei einer bestimmten Stadt (`{"kind": "city", "id"}`).
+- Alle Zahlen in `region.json`: `city` ist die Vorgabe für alle, `cities` überschreibt
+  pro Stadt (Name, Bevölkerung, Preisfaktor, Bedarf); `city.growth`, `city.orders`.
 
 ## Strom
 - Fabriken brauchen eine **Stromleitung**. Sie läuft wie eine Strasse auf den
@@ -85,5 +119,5 @@ Phase 1 setzt die Fabriken aus Phase 0 in eine kleine Karten-Region. Konzept:
 - Alle Zahlen sind Platzhalter in `region.json`.
 
 ## Noch nicht drin
-- Konkurrenz, mehrere Städte, schwankende Preise, Kraftwerke aus dem Produkt
+- Konkurrenz, schwankende Preise, Schrumpfen von Städten, Umspannwerk nur bei Talstadt, automatischer Routenplaner, Kraftwerke aus dem Produkt
   Windkraftanlage. Alle Zahlen sind Platzhalter.

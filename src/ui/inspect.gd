@@ -10,7 +10,7 @@ extends RefCounted
 ##     "forklift"|"belt"|"crossing"|"track", "plot": id, "floor": i, "id"/"cell"}
 ##   {"kind": "plot", "plot": id}
 ##   map: {"kind": "mine", "parcel": Vector2i}, {"kind": "truck", "id"},
-##     {"kind": "route", "id"}, {"kind": "city"}
+##     {"kind": "route", "id"}, {"kind": "city", "id": town id}
 
 
 ## Charts of the Verlauf page: [{"title", "fmt", "series": [{"key", "label"}]}].
@@ -65,8 +65,10 @@ static func charts(ctx: Dictionary, w: WorldSim) -> Array[Dictionary]:
 		"route":
 			out.append({"title": "Transport", "fmt": " Pal./min", "series": [{"key": "route:%d:transport" % int(ctx["id"]), "label": "Transport"}]})
 		"city":
-			out.append({"title": "Umsatz in der Stadt pro min", "fmt": "money", "series": [{"key": "stadt:umsatz", "label": "Umsatz"}]})
-			out.append({"title": "Bedarf gedeckt (Durchschnitt)", "fmt": "percent", "series": [{"key": "stadt:deckung", "label": "gedeckt"}]})
+			var ck := "stadt%d" % int(ctx.get("id", 0))
+			out.append({"title": "Umsatz in den Städten pro min (alle)", "fmt": "money", "series": [{"key": "stadt:umsatz", "label": "Umsatz"}]})
+			out.append({"title": "Bedarf gedeckt (Durchschnitt)", "fmt": "percent", "series": [{"key": ck + ":deckung", "label": "gedeckt"}]})
+			out.append({"title": "Einwohner", "fmt": "", "series": [{"key": ck + ":einwohner", "label": "Einwohner"}]})
 	return out
 
 
@@ -110,8 +112,9 @@ static func totals(ctx: Dictionary, w: WorldSim) -> String:
 			if not r.is_empty():
 				return "Die Route hat gesamt [b]%d[/b] Stück geliefert" % int(float(r["moved"]))
 		"city":
-			if w.city:
-				return "Einnahmen gesamt aus der Stadt: [b]%s[/b]" % WorldSim.format_money(w.city.income)
+			var tc := w.city_by_id(int(ctx.get("id", 0)))
+			if tc:
+				return "Einnahmen gesamt aus %s: [b]%s[/b] (davon Bonus aus Sonderaufträgen [b]%s[/b])" % [tc.name, WorldSim.format_money(tc.income), WorldSim.format_money(tc.order_income)]
 	return ""
 
 
@@ -251,25 +254,28 @@ static func tech(ctx: Dictionary, w: WorldSim) -> String:
 		"truck", "route":
 			if w.fleet == null:
 				return ""
-			var c := w.fleet.cfg
+			var r: Dictionary = w.fleet.route_by_id(int(ctx["id"])) if kind == "route" else w.fleet.route_of_truck(int(ctx["id"]))
+			var c := w.fleet.vcfg(r)
+			var vn := w.fleet.vehicle_name(r)
 			t += _row("Ladung", "%d Paletten" % int(c.get("pallets", 4)))
 			t += _row("Tempo", "%d km/h" % int(c.get("speed_kmh", 50)))
 			t += _row("Laden / Abladen", "%d s / %d s" % [int(c.get("load_s", 8)), int(c.get("unload_s", 8))])
 			t += _row("Wartet höchstens", "%d s auf Ladung" % int(c.get("max_wait_s", 20)))
-			t += _row("Preis", "%s pro Lkw" % WorldSim.format_money(w.fleet.truck_cost()))
+			t += _row("Preis", "%s pro %s" % [WorldSim.format_money(w.fleet.truck_cost(r)), vn])
 			if eco:
-				t += _row("Laufende Kosten", "%s pro Lkw und min (Fahrer + Unterhalt)" % WorldSim.format_money(float(c.get("workers", 1)) * float(eco.cfg.get("wage_per_worker_min", 6.0)) + float(c.get("upkeep_per_min", 4.0))))
-			var r: Dictionary = w.fleet.route_by_id(int(ctx["id"])) if kind == "route" else w.fleet.route_of_truck(int(ctx["id"]))
+				t += _row("Laufende Kosten", "%s pro %s und min (Personal + Unterhalt)" % [WorldSim.format_money(float(c.get("workers", 1)) * float(eco.cfg.get("wage_per_worker_min", 6.0)) + float(c.get("upkeep_per_min", 4.0))), vn])
 			if not r.is_empty():
 				t += _row("Weg", "%d m · Umlauf %d s" % [int(float(r["length_m"])), int(w.fleet.cycle_s(r))])
 				t += _row("Kapazität Route", "%.1f Paletten pro min" % w.fleet.capacity_per_min(r))
 			t += _skill_note()
 		"city":
-			if w.city == null:
+			var tc := w.city_by_id(int(ctx.get("id", 0)))
+			if tc == null:
 				return ""
-			t += _row("Einwohner", "%d" % w.city.population)
-			t += _row("Preise", "fest, Händlerpreis × %.1f" % float(reg.region.get("city", {}).get("price_factor", 1.5)))
-			t += _row("Vorrat", "kauft bis %d min Bedarf" % int(reg.region.get("city", {}).get("stock_minutes", 10)))
+			t += _row("Einwohner", "%d (höchstens %d)" % [tc.population, tc.max_population()])
+			t += _row("Preise", "fest, Händlerpreis × %.1f" % tc.price_factor())
+			t += _row("Vorrat", "kauft bis %d min Bedarf" % int(tc.stock_minutes()))
+			t += _row("Wachstum", "wächst, wenn mindestens die Hälfte der Waren zur Hälfte gedeckt ist")
 	return t
 
 

@@ -33,6 +33,7 @@ extends Node3D
 ##   --road=<x1,y1,x2,y2>  region: build a straight road between two parcel corners
 ##   --route=<a>><b>   region: truck route; a = mine:x,y or dock:px,py,cx,cy (factory parcel, dock cell), b = dock:... or city
 ##   --trucks=<n>      region: the last route gets n trucks
+##   --rail=x1,y1,x2,y2  region: straight railway between two parcel corners · --routemode=zug|lkw for the following --route options
 ##   --power=ax,ay,bx,by region: power line between two corners · --plant=x,y[,type] power plant
 ##   --print       print account and bookings (headless balance checks)
 ##   --overlay=<a,b> region: switch on map overlays (fluss, probleme, besitz, finanzen, produktion, nachfrage, strom)
@@ -98,7 +99,8 @@ var _last_click_ms := 0
 var _last_click_parcel := Vector2i(-9, -9)
 var _forced_map_hover := false
 var _road_start := Vector2i(-1, -1)    ## corner where a road drag began (-1 = none)
-var route_from: Dictionary = {}        ## start of a truck route being planned ({} = none)
+var route_from: Dictionary = {}        ## start of a route being planned ({} = none)
+var route_mode := "lkw"                ## "lkw" or "zug": what the route being planned uses
 var route_pick_plot := -1              ## factory clicked as target: choose its entry dock
 var map_truck := -1                    ## selected truck on the map (-1 = none)
 
@@ -622,11 +624,11 @@ func _on_primary_pressed(screen: Vector2) -> void:
 
 func _on_primary_dragged(screen: Vector2) -> void:
 	if map_mode:
-		if map_tool in ["road", "power"] and _road_start.x >= 0:
+		if map_tool in ["road", "power", "rail"] and _road_start.x >= 0:
 			var n: Variant = _node_at(screen)
 			if n != null:
 				var b := _straight(_road_start, n)
-				_region_view.show_road_preview(_road_start, b, _road_ok(_road_start, b, map_tool == "power"), map_tool == "power")
+				_region_view.show_road_preview(_road_start, b, _road_ok(_road_start, b, map_tool), map_tool)
 			return
 		if map_tool == "buy" and not _over_ui(screen):
 			var mp: Variant = _parcel_at(screen)
@@ -804,7 +806,7 @@ func jump_to(e: Dictionary) -> void:
 		elif e.has("parcel"):
 			target = e["parcel"]
 		else:
-			var cs: Array = world.region.city_site()
+			var cs: Array = world.region.city_site(int(e["city"]) if typeof(e["city"]) == TYPE_INT else 0)
 			target = (cs[0] as Vector2i) + Vector2i(int(cs[1]) / 2, int(cs[1]) / 2)
 		if target.x >= 0:
 			if not e.has("truck"):
@@ -924,6 +926,13 @@ func _apply_cmdline() -> void:
 			var r: Array = world.build_road(Vector2i(int(b[0]), int(b[1])), Vector2i(int(b[2]), int(b[3])))
 			if not String(r[1]).is_empty():
 				push_warning(String(r[1]))
+		elif a.begins_with("--rail="):
+			var rl := a.split("=")[1].split(",")
+			var rres: Array = world.build_rail(Vector2i(int(rl[0]), int(rl[1])), Vector2i(int(rl[2]), int(rl[3])))
+			if not String(rres[1]).is_empty():
+				push_warning(String(rres[1]))
+		elif a.begins_with("--routemode="):
+			route_mode = a.split("=")[1]
 		elif a.begins_with("--power="):
 			var pw := a.split("=")[1].split(",")
 			world.build_power_line(Vector2i(int(pw[0]), int(pw[1])), Vector2i(int(pw[2]), int(pw[3])))
@@ -931,7 +940,7 @@ func _apply_cmdline() -> void:
 			var pp := a.split("=")[1].split(",")
 			world.build_plant(Vector2i(int(pp[0]), int(pp[1])), pp[2] if pp.size() > 2 else "windpark")
 		elif a.begins_with("--route="):
-			# --route=mine:x,y>dock:x,y,dockcellx,dockcelly  or  >city ; optional :n trucks via --trucks
+			# --route=mine:x,y>dock:x,y,dockcellx,dockcelly  or  >city[:id] ; optional :n trucks via --trucks
 			var spec := a.split("=")[1]
 			var parts := spec.split(">")
 			var eps: Array[Dictionary] = []
@@ -942,12 +951,12 @@ func _apply_cmdline() -> void:
 					"mine":
 						eps.append({"kind": "mine", "parcel": Vector2i(int(nums[0]), int(nums[1]))})
 					"city":
-						eps.append({"kind": "city"})
+						eps.append({"kind": "city", "id": int(nums[0]) if not nums.is_empty() else 0})
 					"dock":
 						var pl := world.plot_by_id(int(world.region.sites.get(Vector2i(int(nums[0]), int(nums[1])), -1)))
 						var dk: SimDock = pl.ground().dock_at(Vector2i(int(nums[2]), int(nums[3]))) if pl else null
 						eps.append({"kind": "dock", "plot": pl.id if pl else -1, "dock": dk.id if dk else -1})
-			var res: Array = world.fleet.add_route(eps[0], eps[1])
+			var res: Array = world.fleet.add_route(eps[0], eps[1], route_mode)
 			if not String(res[1]).is_empty():
 				push_warning(String(res[1]))
 			elif a.contains("#"):
@@ -1119,8 +1128,9 @@ func _setup_region_ui() -> void:
 			_feedback(world.remove_mine(q), "Förderanlage abgerissen, Preis zurück", "abreissen"))
 		_map_hud.plant_remove_requested.connect(func(q: Vector2i) -> void:
 			_feedback(world.remove_plant(q), "Kraftwerk abgerissen, Preis zurück", "abreissen"))
-		_map_hud.route_from_chosen.connect(func(ep: Dictionary) -> void:
+		_map_hud.route_from_chosen.connect(func(ep: Dictionary, mode: String) -> void:
 			route_from = ep
+			route_mode = mode
 			route_pick_plot = -1
 			set_map_tool("select")
 			_hud.toast("Ziel anklicken: Fabrik oder Stadt"))
@@ -1267,15 +1277,17 @@ func _node_at(screen: Vector2) -> Variant:
 	return n if world.region.node_in_bounds(n) else null
 
 
-## Road (or, with [param power], power line) segment nearest to the mouse (z = -1 if none).
-func _segment_at(screen: Vector2, power: bool = false) -> Vector3i:
+## Segment of a road, power line ([param kind] "power") or railway ("rail") nearest to the mouse (z = -1 if none).
+func _segment_at(screen: Vector2, kind: String = "road") -> Vector3i:
 	var gp: Variant = _rig.ground_point(screen, 0.0)
 	if gp == null:
 		return Vector3i(0, 0, -1)
 	var pm := world.region.parcel_cells * CELL
 	var v: Vector3 = gp
-	if power:
+	if kind == "power":
 		v -= Vector3(RegionView.LINE_OFFSET, 0, RegionView.LINE_OFFSET)
+	elif kind == "rail":
+		v -= Vector3(RegionView.RAIL_OFFSET, 0, RegionView.RAIL_OFFSET)
 	var fx := v.x / pm
 	var fy := v.z / pm
 	var h := Vector3i(floori(fx), roundi(fy), RegionMap.EDGE_H)
@@ -1288,27 +1300,27 @@ static func _straight(a: Vector2i, b: Vector2i) -> Vector2i:
 	return Vector2i(b.x, a.y) if absi(b.x - a.x) >= absi(b.y - a.y) else Vector2i(a.x, b.y)
 
 
-func _road_ok(a: Vector2i, b: Vector2i, power: bool = false) -> bool:
+func _road_ok(a: Vector2i, b: Vector2i, kind: String = "road") -> bool:
 	if a == b:
 		return false
 	var step := Vector2i(signi(b.x - a.x), signi(b.y - a.y))
 	var n := a
 	var cost := 0.0
-	var built: Dictionary = world.region.power_lines if power else world.region.roads
+	var built: Dictionary = world.region.power_lines if kind == "power" else (world.region.rails if kind == "rail" else world.region.roads)
 	while n != b:
 		var seg := RegionMap.segment_between(n, n + step)
 		n += step
 		if built.has(seg):
 			continue
-		var err := world.region.power_line_error(seg) if power else world.region.road_error(seg)
+		var err := world.region.power_line_error(seg) if kind == "power" else (world.region.rail_error(seg) if kind == "rail" else world.region.road_error(seg))
 		if not err.is_empty():
 			return false
-		cost += world.grid.line_cost() if power else world.road_cost()
+		cost += world.grid.line_cost() if kind == "power" else (world.rail_cost() if kind == "rail" else world.road_cost())
 	return world.freebuild or world.infinite_money or world.money >= cost
 
 
 func _map_release(screen: Vector2) -> void:
-	if map_tool not in ["road", "power"] or _road_start.x < 0:
+	if map_tool not in ["road", "power", "rail"] or _road_start.x < 0:
 		return
 	var n: Variant = _node_at(screen)
 	var a := _road_start
@@ -1327,6 +1339,14 @@ func _map_release(screen: Vector2) -> void:
 		else:
 			_feedback(String(rp[1]) if not String(rp[1]).is_empty() else "Hier ist schon eine Stromleitung", "", "")
 		return
+	if map_tool == "rail":
+		var rr: Array = world.build_rail(a, b)
+		var br := int(rr[0])
+		if br > 0:
+			_feedback(String(rr[1]), "Gleis gebaut: %d %s · %s" % [br, "Abschnitt" if br == 1 else "Abschnitte", WorldSim.format_money(br * world.rail_cost())], "band_legen")
+		else:
+			_feedback(String(rr[1]) if not String(rr[1]).is_empty() else "Hier ist schon ein Gleis", "", "")
+		return
 	var r: Array = world.build_road(a, b)
 	var built := int(r[0])
 	if built > 0:
@@ -1336,7 +1356,7 @@ func _map_release(screen: Vector2) -> void:
 
 
 func _show_map_hover(p: Vector2i) -> void:
-	if map_tool in ["road", "road_remove", "power", "power_remove"]:
+	if map_tool in ["road", "road_remove", "power", "power_remove", "rail", "rail_remove"]:
 		_region_view.hide_hover()
 		return
 	if not world.region.in_bounds(p):
@@ -1367,14 +1387,19 @@ func _map_hover(screen: Vector2) -> void:
 
 
 func _map_click(screen: Vector2) -> void:
-	if map_tool in ["road", "power"]:
+	if map_tool in ["road", "power", "rail"]:
 		var n: Variant = _node_at(screen)
 		if n != null:
 			_road_start = n
-			_region_view.show_road_preview(n, n, false, map_tool == "power")
+			_region_view.show_road_preview(n, n, false, map_tool)
+		return
+	if map_tool == "rail_remove":
+		var rs := _segment_at(screen, "rail")
+		if rs.z >= 0:
+			_feedback(world.remove_rail(rs), "Gleisabschnitt abgerissen", "abreissen")
 		return
 	if map_tool == "power_remove":
-		var ps := _segment_at(screen, true)
+		var ps := _segment_at(screen, "power")
 		if ps.z >= 0:
 			_feedback(world.remove_power_line(ps), "Stromleitung abgerissen", "abreissen")
 		return
@@ -1403,7 +1428,7 @@ func _map_click(screen: Vector2) -> void:
 			if world.region.sites.has(p):
 				route_pick_plot = int(world.region.sites[p])
 			elif p in world.region.city_parcels:
-				_finish_route({"kind": "city"})
+				_finish_route({"kind": "city", "id": world.region.city_at(p)})
 				return
 	if map_tool == "select" or (map_tool == "mine" and world.region.mines.has(p)) or (map_tool.begins_with("plant:") and world.region.plants.has(p)):
 		map_selection = world.region.site_parcel(int(world.region.sites[p])) if world.region.sites.has(p) else p
@@ -1475,10 +1500,11 @@ func _feedback(err: String, ok_text: String, ok_sound: String) -> void:
 
 
 func _finish_route(to: Dictionary) -> void:
-	var res: Array = world.fleet.add_route(route_from, to)
+	var res: Array = world.fleet.add_route(route_from, to, route_mode)
 	if String(res[1]).is_empty():
-		_feedback("", "Lkw-Route angelegt: %s → %s" % [world.fleet.endpoint_name(route_from), world.fleet.endpoint_name(to)], "bauen")
+		_feedback("", "%s angelegt: %s → %s" % [("Zugroute" if route_mode == "zug" else "Lkw-Route"), world.fleet.endpoint_name(route_from), world.fleet.endpoint_name(to)], "bauen")
 		route_from = {}
+		route_mode = "lkw"
 		route_pick_plot = -1
 	else:
 		_feedback(String(res[1]), "", "")
@@ -1486,6 +1512,7 @@ func _finish_route(to: Dictionary) -> void:
 
 func _cancel_route() -> void:
 	route_from = {}
+	route_mode = "lkw"
 	route_pick_plot = -1
 	if _map_hud:
 		_map_hud.refresh()

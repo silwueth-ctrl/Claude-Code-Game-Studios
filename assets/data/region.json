@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "_doc": "Phase 1: eine kleine Karten-Region (Ebene 2). map: eine Zeile pro Parzellen-Reihe, ein Zeichen pro Parzelle (terrain-Schlüssel). parcel_cells: Kantenlänge einer Parzelle in Fabrik-Zellen (2x2 m); eine mittlere Fabrik (20x20) passt auf eine Parzelle, eine grosse (30x30) braucht 2x2 Parzellen (factory.<grösse>.parcels). land: Preis einer Parzelle = base_price × price_factor des Geländes × (1 + city_bonus × Nähe zur Stadt), Nähe = 1 - Abstand/city_radius_parcels (nicht unter 0). Verkauf einer leeren Parzelle gibt sell_back_factor zurück. factory: Hallenpreis und Unterhalt pro Minute je Grösse. economy: Lohn pro Arbeiter und Minute; Arbeiter einer Maschine = ihr Feld workers, sonst Zellen × workers_per_cell (mindestens workers_min); Unterhalt jeder Maschine, jedes Docks usw. = Kaufpreis × upkeep_rate_per_min pro Minute; Schulden kosten debt_interest_per_min vom Minus pro Minute. Laufende Kosten zählen nur, solange eine Fabrik im Live-Modus läuft. Alles Platzhalter zum Nachstellen. deposits: Rohstoffvorkommen (unendlich, feste Förderrate in Stück bzw. Litern pro Minute); die Parzelle kostet land.deposit_bonus mehr. mine: Förderanlage auf einem Vorkommen (Preis, Unterhalt, Arbeiter, Lager in Paletten bis sie stoppt). road: Strassen laufen auf den Parzellengrenzen (ein Abschnitt = eine Parzellenkante), Preis und Unterhalt pro Abschnitt; nicht an See oder Berg. Eine Fabrik oder Förderanlage ist angeschlossen, wenn eine ihrer Kanten eine Strasse hat. truck: Lkw für Routen von Hand (Preis, Ladung in Paletten, Tempo, Lade-/Entladezeit, Abfahrt spätestens nach max_wait_s mit Teilladung, Fahrer, Unterhalt; dock_buffer_items: so viele Stück/Paletten nimmt ein Dock auf Vorrat an). city: die Stadt mit Grundbedarf: needs = Stück (Flüssigkeit: Liter) pro Minute je 1000 Einwohner; offener Bedarf sammelt sich bis stock_minutes Minuten Bedarf; eine Lieferung bis zum offenen Bedarf wird zum festen Preis verkauft (price_factor × Preis aus den Rezepten), der Rest bleibt auf dem Lkw.",
+  "_doc": "Phase 1: eine kleine Karten-Region (Ebene 2). map: eine Zeile pro Parzellen-Reihe, ein Zeichen pro Parzelle (terrain-Schlüssel). parcel_cells: Kantenlänge einer Parzelle in Fabrik-Zellen (2x2 m); eine mittlere Fabrik (20x20) passt auf eine Parzelle, eine grosse (30x30) braucht 2x2 Parzellen (factory.<grösse>.parcels). land: Preis einer Parzelle = base_price × price_factor des Geländes × (1 + city_bonus × Nähe zur Stadt), Nähe = 1 - Abstand/city_radius_parcels (nicht unter 0). Verkauf einer leeren Parzelle gibt sell_back_factor zurück. factory: Hallenpreis und Unterhalt pro Minute je Grösse. economy: Lohn pro Arbeiter und Minute; Arbeiter einer Maschine = ihr Feld workers, sonst Zellen × workers_per_cell (mindestens workers_min); Unterhalt jeder Maschine, jedes Docks usw. = Kaufpreis × upkeep_rate_per_min pro Minute; Schulden kosten debt_interest_per_min vom Minus pro Minute. Laufende Kosten zählen nur, solange eine Fabrik im Live-Modus läuft. Alles Platzhalter zum Nachstellen. deposits: Rohstoffvorkommen (unendlich, feste Förderrate in Stück bzw. Litern pro Minute); die Parzelle kostet land.deposit_bonus mehr. mine: Förderanlage auf einem Vorkommen (Preis, Unterhalt, Arbeiter, Lager in Paletten bis sie stoppt). road: Strassen laufen auf den Parzellengrenzen (ein Abschnitt = eine Parzellenkante), Preis und Unterhalt pro Abschnitt; nicht an See oder Berg. Eine Fabrik oder Förderanlage ist angeschlossen, wenn eine ihrer Kanten eine Strasse hat. truck: Lkw für Routen von Hand (Preis, Ladung in Paletten, Tempo, Lade-/Entladezeit, Abfahrt spätestens nach max_wait_s mit Teilladung, Fahrer, Unterhalt; dock_buffer_items: so viele Stück/Paletten nimmt ein Dock auf Vorrat an). city: die Stadt mit Grundbedarf: needs = Stück (Flüssigkeit: Liter) pro Minute je 1000 Einwohner; offener Bedarf sammelt sich bis stock_minutes Minuten Bedarf; eine Lieferung bis zum offenen Bedarf wird zum festen Preis verkauft (price_factor × Preis aus den Rezepten), der Rest bleibt auf dem Lkw. Phase 2: city = Vorgabe für alle Städte; cities = die Städte in Lesereihenfolge ihrer Parzellen auf der Karte (Zeichen S, zusammenhängende Parzellen = eine Stadt), jede überschreibt Felder von city (name, population, price_factor, needs). growth: eine Stadt wächst um per_min (Anteil pro Minute), wenn mindestens share_min der Waren zu mindestens cover_min gedeckt sind, bis max_factor × Startbevölkerung. orders: Sonderauftrag alle every_min Minuten (±30 %), amount_minutes Minuten Bedarf einer Ware, Bonus price_factor auf den Preis, time_limit_min Minuten Zeit.",
   "name": "Talregion",
   "parcel_cells": 24,
   "start_money": 300000,
@@ -42,20 +42,26 @@
     }
   },
   "map": [
-    "^^^^^.......WWWW~~~~",
-    "^^^^.....WWWWWW..~~~",
-    "^^^.......WWWW....~~",
-    "^^.................~",
-    "^......SSS..........",
-    ".......SSS.....WW...",
-    ".......SSS....WWWW..",
-    "..............WWWW..",
-    "~~.................^",
-    "~~~..WW...........^^",
-    "~~~.WWWW.........^^^",
-    "~~..WWW..........^^^",
-    "~.................^^",
-    ".................^^^"
+    "^^^^^.......WWWW~~~~....WW....",
+    "^^^^.....WWWWWW..~~~...WWW....",
+    "^^^.......WWWW....~~....W.....",
+    "^^.................~..........",
+    "^......SSS................SS..",
+    ".......SSS.....WW.........SS..",
+    ".......SSS....WWWW............",
+    "..............WWWW....WW......",
+    "~~.................^.WWW.....^",
+    "~~~..WW...........^^...~~....^",
+    "~~~.WWWW.........^^^..~~~...^^",
+    "~~..WWW..........^^^...~~....^",
+    "~.................^^..........",
+    ".................^^^..........",
+    ".WW.......~~~.........^^......",
+    "WW........~~~~........^^^.....",
+    "..........~~~.........^^......",
+    "...............WW............^",
+    ".......SS.....WWW...........^^",
+    ".......S...........WW.......^^"
   ],
   "land": {
     "base_price": 10000,
@@ -106,7 +112,19 @@
     { "product": "holz", "parcel": [15, 6], "rate_per_min": 45 },
     { "product": "getreide", "parcel": [12, 9], "rate_per_min": 60 },
     { "product": "getreide", "parcel": [3, 13], "rate_per_min": 60 },
-    { "product": "milch", "parcel": [6, 13], "rate_per_min": 1200 }
+    { "product": "milch", "parcel": [6, 13], "rate_per_min": 1200 },
+    { "product": "kohle", "parcel": [22, 2], "rate_per_min": 60 },
+    { "product": "holz", "parcel": [24, 0], "rate_per_min": 45 },
+    { "product": "kupfererz", "parcel": [29, 3], "rate_per_min": 45 },
+    { "product": "rohoel", "parcel": [25, 12], "rate_per_min": 1200 },
+    { "product": "eisenerz", "parcel": [20, 9], "rate_per_min": 60 },
+    { "product": "fisch", "parcel": [9, 15], "rate_per_min": 30 },
+    { "product": "getreide", "parcel": [3, 16], "rate_per_min": 60 },
+    { "product": "kalkstein", "parcel": [3, 14], "rate_per_min": 60 },
+    { "product": "sand_quarz", "parcel": [19, 16], "rate_per_min": 60 },
+    { "product": "kohle", "parcel": [16, 17], "rate_per_min": 60 },
+    { "product": "milch", "parcel": [5, 19], "rate_per_min": 1200 },
+    { "product": "holz", "parcel": [15, 17], "rate_per_min": 45 }
   ],
   "mine": {
     "name": "Förderanlage",
@@ -119,6 +137,22 @@
     "cost_per_segment": 2000,
     "upkeep_per_min": 0.5,
     "width_m": 7.0
+  },
+  "rail": {
+    "_doc": "Phase 2: Gleise laufen wie Strassen auf den Parzellengrenzen (Preis und Unterhalt pro Abschnitt), sind aber ein eigenes Netz und dürfen neben einer Strasse liegen; nicht an See oder Berg. Eine Förderanlage, Fabrik oder Stadt hat Gleisanschluss, wenn ein Gleis ihren Rand berührt. train: Güterzug einer Zugroute (Preis, Ladung in Paletten, Tempo, Lade-/Entladezeit, Abfahrt spätestens nach max_wait_s mit Teilladung, Personal, Unterhalt). Ein Zug lädt ein Vielfaches eines Lkw, ist schneller, kostet aber viel mehr und braucht teure Gleise. Platzhalter.",
+    "cost_per_segment": 6000,
+    "upkeep_per_min": 1.0,
+    "train": {
+      "name": "Güterzug",
+      "cost": 90000,
+      "pallets": 24,
+      "speed_kmh": 90,
+      "load_s": 20,
+      "unload_s": 20,
+      "max_wait_s": 60,
+      "workers": 2,
+      "upkeep_per_min": 12
+    }
   },
   "power": {
     "_doc": "Stromnetz (Konzept 'Strom & Energieversorgung'). Stromleitungen laufen wie Strassen auf den Parzellengrenzen, sind aber ein eigenes Netz (dürfen neben einer Strasse liegen, auch an See und Berg). Eine Fabrik ist angeschlossen, wenn eine Leitung ihren Rand berührt; ohne Leitung stehen ihre Maschinen still. Ein Netz bekommt Strom von seinen Kraftwerken und, wenn es den Einspeisepunkt feed_node (Ecke zwischen Parzellen) erreicht, automatisch Zukauf zu import_price_kwh; Überschuss wird dort zu export_price_kwh verkauft. Ein Netz ohne Einspeisepunkt mit zu wenig Kraftwerksleistung drosselt alle Fabriken darin anteilig. Förderanlagen brauchen keinen Strom. plants: Kraftwerke auf einer eigenen Parzelle (Phase-1-Platzhalter: nur mit Geld gebaut, später aus dem Produkt Windkraftanlage).",
@@ -162,6 +196,48 @@
       "benzin_diesel": 80.0,
       "stahl": 2.0,
       "stahlbleche": 1.5
+    },
+    "growth": {
+      "share_min": 0.5,
+      "cover_min": 0.5,
+      "per_min": 0.01,
+      "max_factor": 3.0
+    },
+    "orders": {
+      "every_min": 25,
+      "amount_minutes": 20,
+      "price_factor": 1.5,
+      "time_limit_min": 30
     }
-  }
+  },
+  "cities": [
+    { "name": "Talstadt", "population": 12000 },
+    {
+      "name": "Ostheim",
+      "population": 8000,
+      "needs": {
+        "fisch": 4.0,
+        "benzin_diesel": 60.0,
+        "glas": 4.0,
+        "zement": 4.0,
+        "ziegel": 3.0,
+        "brot": 3.0,
+        "schnittholz_bretter": 2.0
+      }
+    },
+    {
+      "name": "Bergheim",
+      "population": 5000,
+      "price_factor": 3.5,
+      "needs": {
+        "stahl": 4.0,
+        "stahlbleche": 3.0,
+        "kaese": 3.0,
+        "brot": 4.0,
+        "papier": 3.0,
+        "schnittholz_bretter": 3.0,
+        "benzin_diesel": 50.0
+      }
+    }
+  ]
 }

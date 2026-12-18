@@ -11,7 +11,7 @@ extends RefCounted
 ##     :b<x>_<y>:rate, :strecke:aktiv
 ##   mine:<x>_<y>:lager / :rate / :einnahmen
 ##   route:<id>:transport, truck:<id>:ladung
-##   stadt:umsatz, stadt:deckung, stadt:<product>
+##   stadt:umsatz, stadt:deckung (all towns), stadt<id>:<product>, stadt<id>:deckung, stadt<id>:einwohner
 ##   prod:<product> (output/min over all factories)
 
 var interval: float
@@ -73,14 +73,21 @@ func sample(w: WorldSim) -> void:
 			st.record("route:%d:transport" % int(r["id"]), meter.per_minute(t) if meter else 0.0, t)
 			for tr: Dictionary in r["trucks"]:
 				st.record("truck:%d:ladung" % int(tr["id"]), float(tr["units"]), t)
-	if w.city != null:
+	if not w.cities.is_empty():
 		st.record("stadt:umsatz", w.economy.per_minute("stadt", t) if w.economy else 0.0, t)
-		var sum := 0.0
-		for prod: String in w.city.needs:
-			var cov := w.city.coverage(prod, t) * 100.0
-			sum += minf(cov, 100.0)
-			st.record("stadt:" + prod, cov, t)
-		st.record("stadt:deckung", sum / maxf(1.0, float(w.city.needs.size())), t)
+		var all_sum := 0.0
+		var all_n := 0
+		for c in w.cities:
+			var sum := 0.0
+			for prod: String in c.needs:
+				var cov := c.coverage(prod, t) * 100.0
+				sum += minf(cov, 100.0)
+				st.record("stadt%d:%s" % [c.id, prod], cov, t)
+			st.record("stadt%d:deckung" % c.id, sum / maxf(1.0, float(c.needs.size())), t)
+			st.record("stadt%d:einwohner" % c.id, float(c.population), t)
+			all_sum += sum
+			all_n += c.needs.size()
+		st.record("stadt:deckung", all_sum / maxf(1.0, float(all_n)), t)
 
 
 func _sample_plot(w: WorldSim, p: FactoryPlot, per_product: Dictionary) -> void:

@@ -98,30 +98,30 @@ func test_capacity_and_more_trucks() -> void:
 
 func test_city_buys_fish_at_fixed_price() -> void:
 	var w := _world()
-	check(w.city != null and w.city.wants("fisch"), "Stadt will Fisch")
+	check(not w.cities.is_empty() and w.cities[0].wants("fisch"), "Stadt will Fisch")
 	w.buy_parcel(FISH)
 	w.build_mine(FISH)
 	w.build_road(Vector2i(7, 4), Vector2i(19, 4))
-	var res: Array = w.fleet.add_route({"kind": "mine", "parcel": FISH}, {"kind": "city"})
+	var res: Array = w.fleet.add_route({"kind": "mine", "parcel": FISH}, {"kind": "city", "id": 0})
 	check(String(res[1]).is_empty(), "Route zur Stadt: %s" % res[1])
-	var price := w.city.unit_price("fisch")
+	var price := w.cities[0].unit_price("fisch")
 	check(price > 0.0, "fester Fischpreis")
 	_run(w, 150.0)
-	var sold := float(w.city.sold.get("fisch", 0.0))
+	var sold := float(w.cities[0].sold.get("fisch", 0.0))
 	check(sold > 0.0, "Stadt hat Fisch gekauft")
 	check_near(float(w.economy.totals.get("stadt", 0.0)), sold * price, 0.5, "Einnahme = Menge × fester Preis")
 
 
 func test_city_demand_caps_what_it_buys() -> void:
 	var w := _world()
-	var need := float(w.city.needs["brot"])
+	var need := float(w.cities[0].needs["brot"])
 	check(need > 1.0, "Brot-Bedarf pro Minute aus den Daten")
-	var r: Array = w.city.deliver("brot", 10000.0, 0.0)
+	var r: Array = w.cities[0].deliver("brot", 10000.0, 0.0)
 	check_near(float(r[0]), floorf(need), 0.01, "am Anfang nur eine Minute Bedarf offen")
-	check_near(float(w.city.deliver("brot", 10.0, 0.0)[0]), 0.0, 0.01, "danach nichts mehr offen")
-	w.city.step(600.0)
-	check_near(float(w.city.open["brot"]), need * 10.0, 0.01, "offener Bedarf höchstens 10 Minuten")
-	check_near(float(w.city.deliver("eisenerz", 5.0, 0.0)[0]), 0.0, 0.01, "Eisenerz braucht die Stadt nicht")
+	check_near(float(w.cities[0].deliver("brot", 10.0, 0.0)[0]), 0.0, 0.01, "danach nichts mehr offen")
+	w.cities[0].step(600.0)
+	check_near(float(w.cities[0].open["brot"]), need * 10.0, 0.01, "offener Bedarf höchstens 10 Minuten")
+	check_near(float(w.cities[0].deliver("eisenerz", 5.0, 0.0)[0]), 0.0, 0.01, "Eisenerz braucht die Stadt nicht")
 
 
 func test_routes_and_city_survive_save_and_load() -> void:
@@ -130,7 +130,7 @@ func test_routes_and_city_survive_save_and_load() -> void:
 	w.build_road(Vector2i(4, 2), Vector2i(7, 2))
 	var r: Dictionary = w.fleet.add_route({"kind": "mine", "parcel": ORE}, {"kind": "dock", "plot": (s[0] as FactoryPlot).id, "dock": (s[1] as SimDock).id})[0]
 	w.fleet.add_truck(r)
-	w.city.deliver("brot", 5.0, 0.0)
+	w.cities[0].deliver("brot", 5.0, 0.0)
 	var data := SaveGame.capture(w)
 	var w2 := WorldSim.new(w.reg)
 	check(SaveGame.apply(w2, JSON.parse_string(JSON.stringify(data))).is_empty(), "laden")
@@ -139,5 +139,5 @@ func test_routes_and_city_survive_save_and_load() -> void:
 	check((r2["trucks"] as Array).size() == 2, "2 Lkw geladen")
 	check(int(r2["to"]["dock"]) >= 0 and w2.fleet.route_error(r2["from"], {"kind": "dock", "plot": int(r2["to"]["plot"]), "dock": int(r2["to"]["dock"])}).begins_with("Diese Route"), "Ziel-Dock wiedergefunden")
 	check(not (r2["path"] as Array).is_empty(), "Weg neu berechnet")
-	check_near(float(w2.city.sold.get("brot", 0.0)), 5.0, 0.01, "Stadt-Verkäufe geladen")
+	check_near(float(w2.cities[0].sold.get("brot", 0.0)), 5.0, 0.01, "Stadt-Verkäufe geladen")
 	check_near(w2.money, w.money, 0.01, "Geld gleich")

@@ -17,6 +17,7 @@ var _trees: MultiMeshInstance3D
 var _trunks: MultiMeshInstance3D
 var _sig := ""
 var _roads: MeshInstance3D
+var _rails: MeshInstance3D
 var _road_preview: MeshInstance3D
 var _sites: Node3D                ## deposits and Förderanlagen
 var _piles: Dictionary = {}       ## mine parcel -> Node3D whose scale shows the stock
@@ -30,6 +31,8 @@ var _rotors: Array[Node3D] = []   ## wind turbine rotors (turn in _process)
 
 ## Power lines run this far beside the parcel border, so they don't sit on a road.
 const LINE_OFFSET := 5.5
+const RAIL_OFFSET := -4.6             ## railway lies beside the road (the other side from power lines)
+const RAIL_W := 3.4                   ## width of the ballast bed in metres
 const PYLON_H := 13.0
 
 
@@ -44,6 +47,9 @@ func setup(w: WorldSim) -> void:
 	_roads = MeshInstance3D.new()
 	_roads.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_roads)
+	_rails = MeshInstance3D.new()
+	_rails.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_rails)
 	_road_preview = MeshInstance3D.new()
 	_road_preview.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_road_preview.visible = false
@@ -71,13 +77,14 @@ func parcel_m() -> float:
 
 ## Rebuilds what depends on ownership and sites (owned frames, forest).
 func refresh() -> void:
-	var sig := "%s|%s|%s|%s|%s|%s" % [region.owned.keys(), region.sites.keys(), region.mines.keys(), region.roads.size(), region.power_lines.keys(), region.plants.keys()]
+	var sig := "%s|%s|%s|%s|%s|%s|%s" % [region.owned.keys(), region.sites.keys(), region.mines.keys(), region.roads.size(), region.rails.size(), region.power_lines.keys(), region.plants.keys()]
 	if sig == _sig:
 		return
 	_sig = sig
 	_build_owned()
 	_build_forest()
 	_build_roads()
+	_build_rails()
 	_build_sites()
 	_build_power()
 
@@ -110,16 +117,20 @@ func _update_trucks() -> void:
 		for t: Dictionary in r["trucks"]:
 			var id := int(t["id"])
 			seen[id] = true
+			var train := TruckFleet.mode_of(r) == TruckFleet.MODE_TRAIN
 			var n: Node3D = _trucks.get(id)
 			if n == null:
-				n = _truck_node()
+				n = _train_node() if train else _truck_node()
 				_truck_root.add_child(n)
 				_trucks[id] = n
 			var pose: Array = fleet.truck_pose(r, t)
 			var pos: Vector3 = pose[0]
 			var dir: Vector3 = pose[1]
 			var right := Vector3(-dir.z, 0, dir.x)
-			n.position = pos + right * LANE + Vector3(0, GROUND_Y + 0.15, 0)
+			if train:
+				n.position = pos + Vector3(RAIL_OFFSET, 0, RAIL_OFFSET) + Vector3(0, GROUND_Y + 0.35, 0)
+			else:
+				n.position = pos + right * LANE + Vector3(0, GROUND_Y + 0.15, 0)
 			n.rotation.y = atan2(-dir.z, dir.x)
 			var cargo: Node3D = n.get_node_or_null("Ladung")
 			if cargo:
@@ -171,6 +182,57 @@ func _truck_node() -> Node3D:
 	return n
 
 
+## Freight train: a locomotive and three wagons in a row (the node points along +x).
+func _train_node() -> Node3D:
+	var n := Node3D.new()
+	var body := VisualFactory.material(Color("#2f5d73"))
+	var loco_mat := VisualFactory.material(Color("#c2582d"))
+	var wagon_mat := VisualFactory.material(Color("#6b7378"))
+	var load := Node3D.new()
+	load.name = "Ladung"
+	n.add_child(load)
+	var lengths := [14.0, 12.0, 12.0, 12.0]
+	var x := 0.0
+	for i in lengths.size():
+		var len: float = lengths[i]
+		var car := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(len - 1.0, 3.4 if i == 0 else 2.0, 3.0)
+		car.mesh = bm
+		car.material_override = loco_mat if i == 0 else wagon_mat
+		car.position = Vector3(x - len * 0.5, 1.2 + (1.7 if i == 0 else 1.0) * 0.5, 0)
+		n.add_child(car)
+		if i == 0:
+			var cab := MeshInstance3D.new()
+			var cm := BoxMesh.new()
+			cm.size = Vector3(4.0, 1.4, 3.0)
+			cab.mesh = cm
+			cab.material_override = body
+			cab.position = Vector3(x - 3.0, 4.6, 0)
+			n.add_child(cab)
+		else:
+			var cargo := MeshInstance3D.new()
+			var cb := BoxMesh.new()
+			cb.size = Vector3(len - 3.0, 1.2, 2.4)
+			cargo.mesh = cb
+			cargo.material_override = VisualFactory.material(UiTheme.WAIT.darkened(0.25))
+			cargo.position = Vector3(x - len * 0.5, 3.7, 0)
+			load.add_child(cargo)
+		x -= len
+	var mark := MeshInstance3D.new()
+	mark.name = "Auswahl"
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 10.0
+	cyl.bottom_radius = 10.0
+	cyl.height = 0.2
+	mark.mesh = cyl
+	mark.position = Vector3(-20.0, 0, 0)
+	mark.material_override = VisualFactory.material(Color(UiTheme.ACCENT, 0.6), true, true)
+	mark.visible = false
+	n.add_child(mark)
+	return n
+
+
 ## Thin petrol lines along the roads each route uses.
 func _build_route_lines() -> void:
 	var st := SurfaceTool.new()
@@ -182,8 +244,9 @@ func _build_route_lines() -> void:
 		for i in path.size() - 1:
 			var a: Vector2i = path[i]
 			var b: Vector2i = path[i + 1]
-			var pa := Vector2(a) * pm
-			var pb := Vector2(b) * pm
+			var shift := Vector2(RAIL_OFFSET, RAIL_OFFSET) if TruckFleet.mode_of(r) == TruckFleet.MODE_TRAIN else Vector2.ZERO
+			var pa := Vector2(a) * pm + shift
+			var pb := Vector2(b) * pm + shift
 			var lo := Vector2(minf(pa.x, pb.x), minf(pa.y, pb.y))
 			var hi := Vector2(maxf(pa.x, pb.x), maxf(pa.y, pb.y))
 			_rect(st, Rect2(lo - Vector2(0.5, 0.5), hi - lo + Vector2(1.0, 1.0)))
@@ -212,11 +275,12 @@ func node_pos(n: Vector2i) -> Vector3:
 
 ## Preview of a road (or, with [param power], a power line) from corner
 ## [param a] to [param b] (green or red).
-func show_road_preview(a: Vector2i, b: Vector2i, ok: bool, power: bool = false) -> void:
+func show_road_preview(a: Vector2i, b: Vector2i, ok: bool, kind: String = "road") -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var w := 2.5 if power else float(region.cfg.get("road", {}).get("width_m", 7.0))
-	var off := Vector3(LINE_OFFSET, 0, LINE_OFFSET) if power else Vector3.ZERO
+	var power := kind == "power"
+	var w := 2.5 if power else (RAIL_W if kind == "rail" else float(region.cfg.get("road", {}).get("width_m", 7.0)))
+	var off := Vector3(LINE_OFFSET, 0, LINE_OFFSET) if power else (Vector3(RAIL_OFFSET, 0, RAIL_OFFSET) if kind == "rail" else Vector3.ZERO)
 	var pa := node_pos(a) + off
 	var pb := node_pos(b) + off
 	var r := Rect2(Vector2(minf(pa.x, pb.x), minf(pa.z, pb.z)) - Vector2(w, w) * 0.5, Vector2(absf(pb.x - pa.x), absf(pb.z - pa.z)) + Vector2(w, w))
@@ -268,6 +332,54 @@ func _build_roads() -> void:
 	_roads.position.y = GROUND_Y + 0.1
 	_roads.set_surface_override_material(0, VisualFactory.material(Color("#3b3e42")))
 	_roads.set_surface_override_material(1, VisualFactory.material(Color("#d9d6cc")))
+
+
+## Railway: ballast bed with sleepers and two steel rails on every segment.
+func _build_rails() -> void:
+	if region.rails.is_empty():
+		_rails.mesh = null
+		return
+	var pm := parcel_m()
+	var off := Vector2(RAIL_OFFSET, RAIL_OFFSET)
+	var bed := SurfaceTool.new()
+	bed.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ties := SurfaceTool.new()
+	ties.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var steel := SurfaceTool.new()
+	steel.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var nodes := {}
+	for seg: Vector3i in region.rails:
+		var ns := RegionMap.segment_nodes(seg)
+		for n in ns:
+			nodes[n] = true
+		var a := Vector2(ns[0]) * pm + off
+		if seg.z == RegionMap.EDGE_H:
+			_rect(bed, Rect2(a.x, a.y - RAIL_W * 0.5, pm, RAIL_W))
+			var x := a.x + 1.0
+			while x < a.x + pm:
+				_rect(ties, Rect2(x, a.y - RAIL_W * 0.5 - 0.2, 0.6, RAIL_W + 0.4), 0.02)
+				x += 2.0
+			_rect(steel, Rect2(a.x, a.y - 0.95, pm, 0.22), 0.04)
+			_rect(steel, Rect2(a.x, a.y + 0.73, pm, 0.22), 0.04)
+		else:
+			_rect(bed, Rect2(a.x - RAIL_W * 0.5, a.y, RAIL_W, pm))
+			var y := a.y + 1.0
+			while y < a.y + pm:
+				_rect(ties, Rect2(a.x - RAIL_W * 0.5 - 0.2, y, RAIL_W + 0.4, 0.6), 0.02)
+				y += 2.0
+			_rect(steel, Rect2(a.x - 0.95, a.y, 0.22, pm), 0.04)
+			_rect(steel, Rect2(a.x + 0.73, a.y, 0.22, pm), 0.04)
+	for n: Vector2i in nodes:
+		var c := Vector2(n) * pm + off
+		_rect(bed, Rect2(c.x - RAIL_W * 0.5, c.y - RAIL_W * 0.5, RAIL_W, RAIL_W), 0.005)
+	var mesh := bed.commit()
+	ties.commit(mesh)
+	steel.commit(mesh)
+	_rails.mesh = mesh
+	_rails.position.y = GROUND_Y + 0.12
+	_rails.set_surface_override_material(0, VisualFactory.material(Color("#7d7468")))
+	_rails.set_surface_override_material(1, VisualFactory.material(Color("#4a3b2e")))
+	_rails.set_surface_override_material(2, VisualFactory.material(Color("#b9c0c6")))
 
 
 ## Pylon base position of corner node [param n] (beside the border).
@@ -878,14 +990,15 @@ func _build_city() -> void:
 	var houses := _multi(box, spots, Vector3.ZERO, Color("#8f897e"))
 	houses.name = "Haeuser"
 	_multi(box, roofs, Vector3.ZERO, Color("#7a4a3c"))
-	var lbl := Label3D.new()
-	lbl.text = String(region.cfg.get("city_name", "Stadt"))
-	lbl.font_size = 220
-	lbl.pixel_size = 0.04
-	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.outline_size = 24
-	lbl.position = Vector3(region.city_center.x * pm, 46.0, region.city_center.y * pm)
-	add_child(lbl)
+	for c in region.cities.size():
+		var lbl := Label3D.new()
+		lbl.text = region.city_name(c)
+		lbl.font_size = 220
+		lbl.pixel_size = 0.04
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.outline_size = 24
+		lbl.position = Vector3(region.city_center(c).x * pm, 46.0, region.city_center(c).y * pm)
+		add_child(lbl)
 
 
 func _build_owned() -> void:

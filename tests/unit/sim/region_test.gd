@@ -22,8 +22,10 @@ func _free_parcel(w: WorldSim, min_dist := 3.0) -> Vector2i:
 func test_region_loads_from_data() -> void:
 	var w := _world()
 	check(w.is_region(), "Region aktiv")
-	check(w.region.size == Vector2i(20, 14), "Karte 20×14 Parzellen (ist %s)" % w.region.size)
-	check(w.region.city_parcels.size() == 9, "Stadt 3×3 Parzellen")
+	check(w.region.size == Vector2i(30, 20), "Karte 30×20 Parzellen (ist %s)" % w.region.size)
+	check(w.region.cities.size() == 3, "drei Städte (ist %d)" % w.region.cities.size())
+	check((w.region.cities[0]["parcels"] as Array).size() == 9, "Talstadt 3×3 Parzellen")
+	check(w.cities.size() == 3 and w.cities[1].name == "Ostheim", "Städte aus den Daten")
 	check_near(w.money, float(w.reg.region["start_money"]), 0.1, "Startgeld der Region")
 	check(w.plots.is_empty(), "Region startet ohne Fabrik")
 

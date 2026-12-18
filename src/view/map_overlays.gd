@@ -200,11 +200,13 @@ func _finanzen(n: Node3D) -> void:
 		var col := UiTheme.OK if net >= 0.0 else UiTheme.BAD
 		tiles.append([s["parcel"], s["span"], Color(col, 0.2 + 0.5 * absf(net) / scale)])
 		_label(n, s["parcel"], s["span"], "%s%s/min" % ["+" if net >= 0.0 else "", WorldSim.format_money(net)], col, "finanzen")
-	if world.city:
-		var cs: Array = world.region.city_site()
-		var inc := world.economy.per_minute("stadt", world.time)
+	for c in world.cities:
+		var cs: Array = world.region.city_site(c.id)
+		var inc := 0.0
+		for prod: String in c.needs:
+			inc += c.delivered_per_min(prod, world.time) * c.unit_price(prod)
 		tiles.append([cs[0], cs[1], Color(UiTheme.OK, 0.25)])
-		_label(n, cs[0], cs[1], "Verkauf Stadt +%s/min" % WorldSim.format_money(inc), UiTheme.OK, "finanzen")
+		_label(n, cs[0], cs[1], "Verkauf %s +%s/min" % [c.name, WorldSim.format_money(inc)], UiTheme.OK, "finanzen")
 	_tiles(n, tiles, Y["finanzen"])
 
 
@@ -232,34 +234,39 @@ func _produktion(n: Node3D) -> void:
 
 
 func _nachfrage(n: Node3D) -> void:
-	if world.city == null:
+	if world.cities.is_empty():
 		return
-	var c := world.city
-	var open := 0.0
-	var top: Array = []
-	for prod: String in c.needs:
-		var miss := maxf(0.0, 1.0 - c.coverage(prod, world.time))
-		open += miss
-		top.append([prod, miss * float(c.needs[prod]) * c.unit_price(prod)])
-	var heat := open / maxf(1.0, float(c.needs.size()))
+	var heats: Array[float] = []
+	var tops: Array = []
+	for c in world.cities:
+		var open := 0.0
+		var top: Array = []
+		for prod: String in c.needs:
+			var miss := maxf(0.0, 1.0 - c.coverage(prod, world.time))
+			open += miss
+			top.append([prod, miss * float(c.needs[prod]) * c.unit_price(prod)])
+		heats.append(open / maxf(1.0, float(c.needs.size())))
+		tops.append(top)
 	var tiles: Array = []
 	for y in world.region.size.y:
 		for x in world.region.size.x:
 			var p := Vector2i(x, y)
-			var d := world.region.city_distance(p)
-			if d == INF:
-				continue
-			var f := heat * clampf(1.0 - d / 7.0, 0.0, 1.0)
+			var f := 0.0
+			for c in world.cities:
+				var d := (Vector2(p) + Vector2(0.5, 0.5)).distance_to(world.region.city_center(c.id))
+				f = maxf(f, heats[c.id] * clampf(1.0 - d / 7.0, 0.0, 1.0))
 			if f > 0.02:
 				tiles.append([p, 1, Color(UiTheme.WAIT.lerp(UiTheme.BAD, f), 0.12 + 0.45 * f)])
 	_tiles(n, tiles, Y["nachfrage"])
-	top.sort_custom(func(a: Array, b: Array) -> bool: return float(a[1]) > float(b[1]))
-	var lines: Array[String] = ["Offener Bedarf (Wert pro min)"]
-	for t: Array in top.slice(0, 4):
-		if float(t[1]) > 0.0:
-			lines.append("%s %s" % [world.reg.display_name(t[0]), WorldSim.format_money(float(t[1]))])
-	var cs: Array = world.region.city_site()
-	_label(n, cs[0], cs[1], "\n".join(lines), UiTheme.WAIT, "nachfrage")
+	for c in world.cities:
+		var top: Array = tops[c.id]
+		top.sort_custom(func(a: Array, b: Array) -> bool: return float(a[1]) > float(b[1]))
+		var lines: Array[String] = ["%s: offener Bedarf (Wert pro min)" % c.name]
+		for t: Array in top.slice(0, 4):
+			if float(t[1]) > 0.0:
+				lines.append("%s %s" % [world.reg.display_name(t[0]), WorldSim.format_money(float(t[1]))])
+		var cs: Array = world.region.city_site(c.id)
+		_label(n, cs[0], cs[1], "\n".join(lines), UiTheme.WAIT, "nachfrage")
 
 
 func _probleme(n: Node3D) -> void:

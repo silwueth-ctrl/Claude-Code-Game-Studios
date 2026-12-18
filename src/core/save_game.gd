@@ -23,7 +23,7 @@ static func capture(world: WorldSim) -> Dictionary:
 		"plots": [],
 		"links": [],
 		"time": world.time,
-		"stats": world.stats.to_dict(["g:", "f", "mine:", "route:", "stadt:", "prod:"]),
+		"stats": world.stats.to_dict(["g:", "f", "mine:", "route:", "stadt", "prod:"]),
 		"site_income": world.site_income.duplicate(),
 	}
 	if world.region != null:
@@ -39,14 +39,17 @@ static func capture(world: WorldSim) -> Dictionary:
 		var roads := []
 		for seg: Vector3i in world.region.roads:
 			roads.append([seg.x, seg.y, seg.z])
+		var rails := []
+		for seg: Vector3i in world.region.rails:
+			rails.append([seg.x, seg.y, seg.z])
 		var lines := []
 		for seg: Vector3i in world.region.power_lines:
 			lines.append([seg.x, seg.y, seg.z])
 		var plants := []
 		for q: Vector2i in world.region.plants:
 			plants.append([q.x, q.y, String(world.region.plants[q]["type"]), String(world.region.plants[q]["name"])])
-		out["region"] = {"owned": owned, "sites": sites, "mines": mines, "roads": roads, "power_lines": lines, "plants": plants, "economy": world.economy.to_dict(),
-			"routes": world.fleet.to_list(), "city": world.city.to_dict() if world.city else {}}
+		out["region"] = {"owned": owned, "sites": sites, "mines": mines, "roads": roads, "rails": rails, "power_lines": lines, "plants": plants, "economy": world.economy.to_dict(),
+			"routes": world.fleet.to_list(), "city": world.cities[0].to_dict() if not world.cities.is_empty() else {}, "cities": world.cities.map(func(c: SimCity) -> Dictionary: return c.to_dict())}
 	for p: FactoryPlot in world.plots:
 		var e := {
 			"id": p.id, "name": p.name, "size_id": p.size_id,
@@ -89,6 +92,8 @@ static func apply(world: WorldSim, data: Dictionary) -> String:
 			world.region.sites[Vector2i(int(q[0]), int(q[1]))] = int(q[2])
 		for q: Array in rd.get("roads", []):
 			world.region.roads[Vector3i(int(q[0]), int(q[1]), int(q[2]))] = true
+		for q: Array in rd.get("rails", []):
+			world.region.rails[Vector3i(int(q[0]), int(q[1]), int(q[2]))] = true
 		for q: Array in rd.get("power_lines", []):
 			world.region.power_lines[Vector3i(int(q[0]), int(q[1]), int(q[2]))] = true
 		for q: Array in rd.get("plants", []):
@@ -133,8 +138,11 @@ static func apply(world: WorldSim, data: Dictionary) -> String:
 			world.link_docks(a, da.id, b, db.id)
 	if data.has("region"):
 		world.fleet.from_list(data["region"].get("routes", []))
-		if world.city:
-			world.city.from_dict(data["region"].get("city", {}))
+		var saved: Array = data["region"].get("cities", [])
+		if saved.is_empty() and data["region"].has("city") and not world.cities.is_empty():
+			saved = [data["region"]["city"]]   # old save: one town
+		for i in mini(saved.size(), world.cities.size()):
+			world.cities[i].from_dict(saved[i])
 	world.stats.from_dict(data.get("stats", {}))
 	world.site_income = data.get("site_income", {}).duplicate()
 	world.plots_changed.emit()
