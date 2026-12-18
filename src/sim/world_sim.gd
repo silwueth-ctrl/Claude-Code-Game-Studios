@@ -35,6 +35,8 @@ var _travel_s: float
 var _link_cap: int
 var region: RegionMap = null   ## Phase 1 map; null in the test area
 var economy: Economy = null    ## Phase 1 account; null in the test area
+var fleet: TruckFleet = null   ## Phase 1 truck routes; null in the test area
+var city: SimCity = null       ## Phase 1 city; null in the test area
 var time := 0.0                ## game seconds since start (world clock)
 var _cost_acc := 0.0
 
@@ -76,6 +78,8 @@ func right_edge() -> int:
 func reset() -> void:
 	region = null
 	economy = null
+	fleet = null
+	city = null
 	time = 0.0
 	plots.clear()
 	links.clear()
@@ -226,6 +230,8 @@ func remove_top_floor(plot: FactoryPlot) -> String:
 ## Couples the exit dock [param exit_id] of [param a] to the entry dock
 ## [param entry_id] of another plot [param b]. Returns "" or an error text.
 func link_docks(a: FactoryPlot, exit_id: int, b: FactoryPlot, entry_id: int) -> String:
+	if region != null:
+		return "In der Region bringen Lkw die Ware: Route auf der Karte anlegen"
 	if a == b:
 		return "Nur Docks verschiedener Fabriken lassen sich koppeln"
 	var out: SimDock = a.ground().docks.get(exit_id)
@@ -346,6 +352,10 @@ func running_costs() -> Dictionary:
 	out["lohn"] += region.mines.size() * economy.mine_wages()
 	out["unterhalt"] += region.mines.size() * float(region.cfg.get("mine", {}).get("upkeep_per_min", 15.0))
 	out["unterhalt"] += region.roads.size() * float(region.cfg.get("road", {}).get("upkeep_per_min", 0.5))
+	if fleet != null:
+		var n := fleet.truck_count()
+		out["lohn"] += n * float(fleet.cfg.get("workers", 1)) * float(economy.cfg.get("wage_per_worker_min", 6.0))
+		out["unterhalt"] += n * float(fleet.cfg.get("upkeep_per_min", 4.0))
 	out["zinsen"] = economy.interest(money)
 	out["summe"] = float(out["lohn"]) + float(out["unterhalt"]) + float(out["zinsen"])
 	return out
@@ -360,8 +370,30 @@ func start_region() -> void:
 	region = RegionMap.new(reg.region)
 	economy = Economy.new(reg, reg.region)
 	time = 0.0
+	make_region_parts()
 	_set_money(float(reg.region.get("start_money", 250000.0)))
 	plots_changed.emit()
+
+
+## Truck fleet and city of a fresh or loaded region.
+func make_region_parts() -> void:
+	fleet = TruckFleet.new(self, reg.region.get("truck", {}))
+	city = SimCity.new(reg, reg.region.get("city", {}), time) if not region.city_parcels.is_empty() else null
+
+
+## True when [param cost] may be spent now (free building, or enough money).
+func can_pay(cost: float) -> bool:
+	return _free() or money >= cost
+
+
+## Pays [param amount] (negative = income) and books it under [param category].
+func pay(amount: float, category: String) -> void:
+	if amount < 0.0 and category in ["stadt", "haendler"]:
+		_set_money(money - amount)
+		if economy != null:
+			economy.book(category, -amount, time)
+		return
+	_spend(amount, category)
 
 
 func is_region() -> bool:
@@ -633,6 +665,9 @@ func advance(dt: float) -> void:
 	if region != null:
 		for m: SimMine in region.mines.values():
 			m.step(dt, time)
+		if city != null:
+			city.step(dt)
+		fleet.step(dt)
 	for p in plots:
 		if not p.edit_mode:
 			p.step(dt)

@@ -88,7 +88,7 @@ func test_running_costs_only_while_live() -> void:
 	check_near(w.money, before, 0.01, "im Edit-Modus keine laufenden Kosten")
 	plot.edit_mode = false
 	var rc := w.running_costs()
-	check_near(float(rc["lohn"]), 2 * 6.0, 0.01, "Hochofen 2×2 = 2 Arbeiter × 6 $/min")
+	check_near(float(rc["lohn"]), 2 * 4.0, 0.01, "Hochofen 2×2 = 2 Arbeiter × 4 $/min")
 	check_near(float(rc["unterhalt"]), 25.0 + 2500.0 * 0.002, 0.01, "Unterhalt Halle + 0.2 % des Hochofens")
 	for i in 1200:   # 60 s live
 		w.advance(0.05)

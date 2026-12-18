@@ -31,6 +31,11 @@ extends Node3D
 ##   --enter=<x,y>     region: go into the factory on parcel x,y
 ##   --mine=<x,y>      region: build a Förderanlage on own deposit parcel x,y
 ##   --road=<x1,y1,x2,y2>  region: build a straight road between two parcel corners
+##   --route=<a>><b>   region: truck route; a = mine:x,y or dock:px,py,cx,cy (factory parcel, dock cell), b = dock:... or city
+##   --trucks=<n>      region: the last route gets n trucks
+##   --selecttruck=<id> region: select a truck on the map
+##   --routefrom=<x,y> region: start planning a route at the mine on parcel x,y
+##   --routes          region: open the route overview
 ##   --map             region: back to the map
 ##   --mapselect=<x,y> region: select parcel x,y on the map
 ##   --maptool=<tool>  region: map tool (buy, factory:mittel, ...); ghost at the selected parcel
@@ -81,6 +86,9 @@ var _last_click_ms := 0
 var _last_click_parcel := Vector2i(-9, -9)
 var _forced_map_hover := false
 var _road_start := Vector2i(-1, -1)    ## corner where a road drag began (-1 = none)
+var route_from: Dictionary = {}        ## start of a truck route being planned ({} = none)
+var route_pick_plot := -1              ## factory clicked as target: choose its entry dock
+var map_truck := -1                    ## selected truck on the map (-1 = none)
 
 
 func _ready() -> void:
@@ -392,6 +400,9 @@ func _on_action(a: String) -> void:
 	if map_mode:
 		match a:
 			"tool_select":
+				if not route_from.is_empty():
+					_cancel_route()
+				map_truck = -1
 				set_map_tool("select")
 			"toggle_pause":
 				world.paused = not world.paused
@@ -646,6 +657,8 @@ func _demolish(local: Vector2i) -> void:
 
 func _on_secondary_clicked(screen: Vector2) -> void:
 	if map_mode:
+		if not route_from.is_empty():
+			_cancel_route()
 		set_map_tool("select")
 		return
 	if _over_ui(screen) or not _hover_valid:
@@ -826,6 +839,41 @@ func _apply_cmdline() -> void:
 			var r: Array = world.build_road(Vector2i(int(b[0]), int(b[1])), Vector2i(int(b[2]), int(b[3])))
 			if not String(r[1]).is_empty():
 				push_warning(String(r[1]))
+		elif a.begins_with("--route="):
+			# --route=mine:x,y>dock:x,y,dockcellx,dockcelly  or  >city ; optional :n trucks via --trucks
+			var spec := a.split("=")[1]
+			var parts := spec.split(">")
+			var eps: Array[Dictionary] = []
+			for part: String in parts:
+				var kv := part.split(":")
+				var nums := kv[1].split(",") if kv.size() > 1 else PackedStringArray()
+				match kv[0]:
+					"mine":
+						eps.append({"kind": "mine", "parcel": Vector2i(int(nums[0]), int(nums[1]))})
+					"city":
+						eps.append({"kind": "city"})
+					"dock":
+						var pl := world.plot_by_id(int(world.region.sites.get(Vector2i(int(nums[0]), int(nums[1])), -1)))
+						var dk: SimDock = pl.ground().dock_at(Vector2i(int(nums[2]), int(nums[3]))) if pl else null
+						eps.append({"kind": "dock", "plot": pl.id if pl else -1, "dock": dk.id if dk else -1})
+			var res: Array = world.fleet.add_route(eps[0], eps[1])
+			if not String(res[1]).is_empty():
+				push_warning(String(res[1]))
+			elif a.contains("#"):
+				pass
+		elif a.begins_with("--trucks="):
+			var n := int(a.split("=")[1])
+			if not world.fleet.routes.is_empty():
+				for i in n - 1:
+					world.fleet.add_truck(world.fleet.routes[-1])
+		elif a.begins_with("--selecttruck="):
+			map_truck = int(a.split("=")[1])
+			_region_view.selected_truck = map_truck
+		elif a.begins_with("--routefrom="):
+			var b := a.split("=")[1].split(",")
+			route_from = {"kind": "mine", "parcel": Vector2i(int(b[0]), int(b[1]))}
+		elif a.begins_with("--routes"):
+			_map_hud._routes_btn.button_pressed = true
 		elif a == "--map":
 			enter_map()
 		elif a.begins_with("--mapselect="):
@@ -948,6 +996,27 @@ func _setup_region_ui() -> void:
 			_feedback(e, "Fabrik abgerissen, Hallenpreis zurück", "abreissen"))
 		_map_hud.mine_remove_requested.connect(func(q: Vector2i) -> void:
 			_feedback(world.remove_mine(q), "Förderanlage abgerissen, Preis zurück", "abreissen"))
+		_map_hud.route_from_chosen.connect(func(ep: Dictionary) -> void:
+			route_from = ep
+			route_pick_plot = -1
+			set_map_tool("select")
+			_hud.toast("Ziel anklicken: Fabrik oder Stadt"))
+		_map_hud.route_to_chosen.connect(_finish_route)
+		_map_hud.route_cancelled.connect(_cancel_route)
+		_map_hud.route_trucks_changed.connect(func(id: int, d: int) -> void:
+			var r := world.fleet.route_by_id(id)
+			if r.is_empty():
+				return
+			if d > 0:
+				_feedback(world.fleet.add_truck(r), "Lkw gekauft", "bauen")
+			else:
+				_feedback(world.fleet.remove_truck(r), "Lkw verkauft", "abreissen"))
+		_map_hud.route_removed.connect(func(id: int) -> void:
+			var r := world.fleet.route_by_id(id)
+			if not r.is_empty():
+				world.fleet.remove_route(r)
+				map_truck = -1
+				_feedback("", "Route gelöscht, Lkw zurückverkauft", "abreissen"))
 		_map_hud.finance_closed.connect(func() -> void: _hud.set_finance_pressed(false))
 	_map_hud.visible = true
 	_rig.max_distance = 900.0
@@ -1177,11 +1246,25 @@ func _map_click(screen: Vector2) -> void:
 	var double := p == _last_click_parcel and now - _last_click_ms < 450
 	_last_click_ms = now
 	_last_click_parcel = p
+	if map_tool == "select":
+		var gp: Variant = _rig.ground_point(screen, 0.0)
+		var tid := _region_view.truck_near(gp) if gp != null else -1
+		map_truck = tid
+		_region_view.selected_truck = tid
+		if tid >= 0:
+			_map_hud.refresh()
+			return
+		if not route_from.is_empty():
+			if world.region.sites.has(p):
+				route_pick_plot = int(world.region.sites[p])
+			elif p in world.region.city_parcels:
+				_finish_route({"kind": "city"})
+				return
 	if map_tool == "select" or (map_tool == "mine" and world.region.mines.has(p)):
 		map_selection = world.region.site_parcel(int(world.region.sites[p])) if world.region.sites.has(p) else p
 		_region_view.show_selection(map_selection, _site_span(p))
 		_map_hud.refresh()
-		if double and world.region.sites.has(p):
+		if double and world.region.sites.has(p) and route_from.is_empty():
 			enter_plot(world.plot_by_id(int(world.region.sites[p])))
 		return
 	_map_apply_tool(p, false)
@@ -1237,3 +1320,20 @@ func _feedback(err: String, ok_text: String, ok_sound: String) -> void:
 	if _map_hud:
 		_map_hud.refresh()
 	_hud.refresh()
+
+
+func _finish_route(to: Dictionary) -> void:
+	var res: Array = world.fleet.add_route(route_from, to)
+	if String(res[1]).is_empty():
+		_feedback("", "Lkw-Route angelegt: %s → %s" % [world.fleet.endpoint_name(route_from), world.fleet.endpoint_name(to)], "bauen")
+		route_from = {}
+		route_pick_plot = -1
+	else:
+		_feedback(String(res[1]), "", "")
+
+
+func _cancel_route() -> void:
+	route_from = {}
+	route_pick_plot = -1
+	if _map_hud:
+		_map_hud.refresh()

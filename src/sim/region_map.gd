@@ -52,6 +52,18 @@ func _init(config: Dictionary) -> void:
 		city_center = sum / city_parcels.size()
 
 
+## Top-left parcel and span of the city (a square around its parcels), as [Vector2i, int].
+func city_site() -> Array:
+	if city_parcels.is_empty():
+		return [Vector2i.ZERO, 0]
+	var lo := city_parcels[0]
+	var hi := city_parcels[0]
+	for c in city_parcels:
+		lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.y))
+		hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.y))
+	return [lo, maxi(hi.x - lo.x, hi.y - lo.y) + 1]
+
+
 func in_bounds(p: Vector2i) -> bool:
 	return p.x >= 0 and p.y >= 0 and p.x < size.x and p.y < size.y
 

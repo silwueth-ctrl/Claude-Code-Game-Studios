@@ -68,7 +68,7 @@ func test_mine_has_running_costs_and_refund() -> void:
 	w.buy_parcel(ORE)
 	w.build_mine(ORE)
 	var rc := w.running_costs()
-	check_near(float(rc["lohn"]), 6 * 6.0, 0.01, "6 Arbeiter × 6 $/min")
+	check_near(float(rc["lohn"]), 6 * 4.0, 0.01, "6 Arbeiter × 4 $/min")
 	check_near(float(rc["unterhalt"]), 15.0, 0.01, "Unterhalt der Förderanlage")
 	var before := w.money
 	check(w.remove_mine(ORE).is_empty(), "abreissen")

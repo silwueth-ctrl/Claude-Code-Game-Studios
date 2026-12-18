@@ -1416,7 +1416,9 @@ func _refresh_info() -> void:
 				t = "Liefert [b]%s[/b] als Paletten zu je %d%s\nmax. %.0f Paletten pro min, geliefert %.1f" % [reg.display_name(d.product), reg.pallet_size(d.product), reg.unit(d.product), d.pallet_rate_per_min, d.pallet_meter.per_minute(now)]
 			else:
 				t = "Liefert [b]%s[/b], max. %.0f pro min\nGeliefert: %.1f pro min" % [reg.display_name(d.product), d.rate_per_min, d.meter.per_minute(now)]
-			if d.linked:
+			if d.linked and game.world.is_region():
+				t = "Lkw-Dock: liefert, was Lkw bringen\n%s\nIm Dock: %d · angekommen pro min: %.1f" % [_truck_routes_text(plot, d), d.inbox.size(), d.meter.per_minute(now)]
+			elif d.linked:
 				t = "Gekoppelt mit [b]%s[/b]\nUnterwegs: %d · angekommen pro min: %.1f" % [_link_partner(plot, d), d.inbox.size(), d.meter.per_minute(now)]
 			if d.blocked:
 				t += "\n[color={WAIT}]Rückstau: das Band nimmt nicht alles ab.[/color]"
@@ -1425,7 +1427,9 @@ func _refresh_info() -> void:
 			elif d.output_belts.is_empty():
 				t += "\n[color={BAD}]Kein Band zeigt vom Dock weg.[/color]"
 			_info_text.text = UiTheme.bb(t)
-			if d.linked:
+			if game.world.is_region():
+				_set_extra("")
+			elif d.linked:
 				_set_extra("unlink:%d" % d.id)
 			else:
 				_set_extra("dock:%d" % d.id if plot.edit_mode and not d.is_spawnbox else "")
@@ -1435,12 +1439,19 @@ func _refresh_info() -> void:
 			for p: String in d.delivered:
 				var pm: RateMeter = d.product_meters[p]
 				t += "\n%s: %.1f%s pro min, %d%s gesamt" % [reg.display_name(p), pm.per_minute(now), reg.unit(p), int(d.delivered[p]), reg.unit(p)]
-			if d.linked:
+			if game.world.is_region():
+				t += "\n%s\nWartet auf Lkw: %d" % [_truck_routes_text(plot, d), d.outbox.size()]
+				if d.outbox.size() >= d.link_cap:
+					t += "\n[color={WAIT}]Dock voll: mehr Lkw auf die Route stellen.[/color]"
+			elif d.linked:
 				t += "\nGekoppelt mit [b]%s[/b] · wartet auf Abfahrt: %d" % [_link_partner(plot, d), d.outbox.size()]
 				if d.outbox.size() >= d.link_cap:
 					t += "\n[color={WAIT}]Kopplung voll: die Empfänger-Fabrik nimmt nicht genug ab (läuft sie?).[/color]"
 			_info_text.text = UiTheme.bb(t)
-			_set_extra("linkout:%d:%s" % [d.id, d.linked] if plot.edit_mode else ("unlink:%d" % d.id if d.linked else ""))
+			if game.world.is_region():
+				_set_extra("")
+			else:
+				_set_extra("linkout:%d:%s" % [d.id, d.linked] if plot.edit_mode else ("unlink:%d" % d.id if d.linked else ""))
 	elif sel.get("kind", "") == "converter" and plot.sim.converters.has(sel["id"]):
 		var cv: SimConverter = plot.sim.converters[sel["id"]]
 		_info_title.text = reg.display_name(cv.def_id)
@@ -1642,6 +1653,20 @@ func _warehouse_text(plot: FactoryPlot, now: float) -> String:
 
 
 ## "Fabrik 2 · Eingang (0, 4)" for the other end of a dock's coupling.
+## Short text about the truck routes at dock [param d] (Phase 1 region).
+func _truck_routes_text(plot: FactoryPlot, d: SimDock) -> String:
+	var fleet: TruckFleet = game.world.fleet
+	if fleet == null:
+		return ""
+	var rs := fleet.routes_at({"kind": "dock", "plot": plot.id, "dock": d.id})
+	if rs.is_empty():
+		return "[color={WAIT}]Keine Lkw-Route. Auf der Karte (M) die Fabrik wählen und eine Route anlegen.[/color]"
+	var n := 0
+	for r in rs:
+		n += (r["trucks"] as Array).size()
+	return "%d Lkw-Route%s, %d Lkw · ändern auf der Karte (M)" % [rs.size(), "" if rs.size() == 1 else "n", n]
+
+
 func _link_partner(plot: FactoryPlot, d: SimDock) -> String:
 	var w: WorldSim = game.world
 	var l := w.link_of(plot, d.id)

@@ -37,7 +37,8 @@ static func capture(world: WorldSim) -> Dictionary:
 		var roads := []
 		for seg: Vector3i in world.region.roads:
 			roads.append([seg.x, seg.y, seg.z])
-		out["region"] = {"owned": owned, "sites": sites, "mines": mines, "roads": roads, "economy": world.economy.to_dict()}
+		out["region"] = {"owned": owned, "sites": sites, "mines": mines, "roads": roads, "economy": world.economy.to_dict(),
+			"routes": world.fleet.to_list(), "city": world.city.to_dict() if world.city else {}}
 	for p: FactoryPlot in world.plots:
 		var e := {
 			"id": p.id, "name": p.name, "size_id": p.size_id,
@@ -73,6 +74,7 @@ static func apply(world: WorldSim, data: Dictionary) -> String:
 		world.region = RegionMap.new(world.reg.region)
 		world.economy = Economy.new(world.reg, world.reg.region)
 		world.economy.from_dict(rd.get("economy", {}))
+		world.make_region_parts()
 		for q: Array in rd.get("owned", []):
 			world.region.owned[Vector2i(int(q[0]), int(q[1]))] = true
 		for q: Array in rd.get("sites", []):
@@ -114,6 +116,10 @@ static func apply(world: WorldSim, data: Dictionary) -> String:
 		var db := b.ground().dock_at(Vector2i(int(l["to"][1]), int(l["to"][2])))
 		if da != null and db != null:
 			world.link_docks(a, da.id, b, db.id)
+	if data.has("region"):
+		world.fleet.from_list(data["region"].get("routes", []))
+		if world.city:
+			world.city.from_dict(data["region"].get("city", {}))
 	world.plots_changed.emit()
 	return first_err
 

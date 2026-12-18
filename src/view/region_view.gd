@@ -20,6 +20,11 @@ var _roads: MeshInstance3D
 var _road_preview: MeshInstance3D
 var _sites: Node3D                ## deposits and Förderanlagen
 var _piles: Dictionary = {}       ## mine parcel -> Node3D whose scale shows the stock
+var _trucks: Dictionary = {}      ## truck id -> Node3D
+var _truck_root: Node3D
+var _route_lines: MeshInstance3D
+var _route_sig := ""
+var selected_truck := -1          ## truck id highlighted (or -1)
 
 
 func setup(w: WorldSim) -> void:
@@ -39,6 +44,11 @@ func setup(w: WorldSim) -> void:
 	add_child(_road_preview)
 	_sites = Node3D.new()
 	add_child(_sites)
+	_truck_root = Node3D.new()
+	add_child(_truck_root)
+	_route_lines = MeshInstance3D.new()
+	_route_lines.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_route_lines)
 	_hover = _frame_mesh(Color(1, 1, 1, 0.9))
 	_select = _frame_mesh(Color(UiTheme.ACCENT, 1.0))
 	_hover.visible = false
@@ -64,11 +74,124 @@ func refresh() -> void:
 
 
 func _process(_delta: float) -> void:
+	_update_trucks()
 	for p: Vector2i in _piles:
 		var m: SimMine = region.mines.get(p)
 		if m != null:
 			var f := clampf(m.stock / maxf(m.capacity, 1.0), 0.0, 1.0)
 			(_piles[p] as Node3D).scale = Vector3(1.0, 0.08 + 0.92 * f, 1.0) if m.liquid else Vector3.ONE * (0.25 + 0.75 * f)
+
+
+## Truck scale on the map (the model is built small, for the dock).
+const TRUCK_SCALE := 3.2
+const LANE := 1.8
+
+## Trucks drive on the right lane of the road; they are the playback of
+## the route's pallet flow (no collisions).
+func _update_trucks() -> void:
+	var fleet: TruckFleet = world.fleet
+	if fleet == null:
+		return
+	var seen := {}
+	var sig := ""
+	for r: Dictionary in fleet.routes:
+		sig += "%d:%d;" % [int(r["id"]), (r["path"] as Array).size()]
+		for t: Dictionary in r["trucks"]:
+			var id := int(t["id"])
+			seen[id] = true
+			var n: Node3D = _trucks.get(id)
+			if n == null:
+				n = _truck_node()
+				_truck_root.add_child(n)
+				_trucks[id] = n
+			var pose: Array = fleet.truck_pose(r, t)
+			var pos: Vector3 = pose[0]
+			var dir: Vector3 = pose[1]
+			var right := Vector3(-dir.z, 0, dir.x)
+			n.position = pos + right * LANE + Vector3(0, GROUND_Y + 0.15, 0)
+			n.rotation.y = atan2(-dir.z, dir.x)
+			var cargo: Node3D = n.get_node_or_null("Ladung")
+			if cargo:
+				cargo.visible = float(t["units"]) > 0.0
+			var mark: Node3D = n.get_node_or_null("Auswahl")
+			if mark:
+				mark.visible = id == selected_truck
+	for id: int in _trucks.keys():
+		if not seen.has(id):
+			(_trucks[id] as Node).queue_free()
+			_trucks.erase(id)
+	if sig != _route_sig:
+		_route_sig = sig
+		_build_route_lines()
+
+
+func _truck_node() -> Node3D:
+	var n := Node3D.new()
+	var model := ModelCatalog.instance("fahrzeug:sattelzug", Vector2(5, 2))
+	if model == null:
+		model = Node3D.new()
+		var box := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(4.5, 1.6, 1.6)
+		box.mesh = bm
+		box.position.y = 0.8
+		box.material_override = VisualFactory.material(Color("#d9dde2"))
+		model.add_child(box)
+	model.scale *= TRUCK_SCALE
+	n.add_child(model)
+	var cargo := MeshInstance3D.new()
+	cargo.name = "Ladung"
+	var cb := BoxMesh.new()
+	cb.size = Vector3(7.0, 2.2, 4.0)
+	cargo.mesh = cb
+	cargo.material_override = VisualFactory.material(UiTheme.WAIT.darkened(0.25))
+	cargo.position = Vector3(-1.2, 5.6, 0)
+	n.add_child(cargo)
+	var mark := MeshInstance3D.new()
+	mark.name = "Auswahl"
+	var cm := CylinderMesh.new()
+	cm.top_radius = 9.0
+	cm.bottom_radius = 9.0
+	cm.height = 0.2
+	mark.mesh = cm
+	mark.material_override = VisualFactory.material(Color(UiTheme.ACCENT, 0.6), true, true)
+	mark.visible = false
+	n.add_child(mark)
+	return n
+
+
+## Thin petrol lines along the roads each route uses.
+func _build_route_lines() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var any := false
+	var pm := parcel_m()
+	for r: Dictionary in world.fleet.routes:
+		var path: Array = r["path"]
+		for i in path.size() - 1:
+			var a: Vector2i = path[i]
+			var b: Vector2i = path[i + 1]
+			var pa := Vector2(a) * pm
+			var pb := Vector2(b) * pm
+			var lo := Vector2(minf(pa.x, pb.x), minf(pa.y, pb.y))
+			var hi := Vector2(maxf(pa.x, pb.x), maxf(pa.y, pb.y))
+			_rect(st, Rect2(lo - Vector2(0.5, 0.5), hi - lo + Vector2(1.0, 1.0)))
+			any = true
+	_route_lines.mesh = st.commit() if any else null
+	_route_lines.position.y = GROUND_Y + 0.16
+	_route_lines.material_override = VisualFactory.material(Color(UiTheme.TEAL, 0.8), true, true)
+
+
+## Truck id nearest to [param point] (metres) within [param radius], or -1.
+func truck_near(point: Vector3, radius: float = 12.0) -> int:
+	var best := -1
+	var bd := radius
+	for id: int in _trucks:
+		var d := (_trucks[id] as Node3D).position.distance_to(Vector3(point.x, (_trucks[id] as Node3D).position.y, point.z))
+		if d < bd:
+			bd = d
+			best = id
+	return best
 
 
 ## World position of road corner node [param n] (metres).
