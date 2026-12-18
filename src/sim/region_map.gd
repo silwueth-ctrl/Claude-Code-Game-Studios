@@ -18,11 +18,13 @@ var terrain_keys: Array[String] = [] ## one terrain key per parcel, row by row
 var terrain_defs: Dictionary = {}    ## key -> terrain dict
 var owned: Dictionary = {}           ## Vector2i parcel -> true
 var sites: Dictionary = {}           ## Vector2i parcel -> plot id standing there
-var city_parcels: Array[Vector2i] = []
-var city_center := Vector2.ZERO      ## in parcels
+var city_parcels: Array[Vector2i] = []   ## parcels of all cities
+var cities: Array = []               ## one per town: {"parcels": Array[Vector2i], "center": Vector2 (parcels), "site": [Vector2i, int]}
+var _city_of: Dictionary = {}        ## Vector2i parcel -> city id
 var deposits: Dictionary = {}        ## Vector2i parcel -> {"product", "rate_per_min"}
 var mines: Dictionary = {}           ## Vector2i parcel -> SimMine
 var roads: Dictionary = {}           ## Vector3i segment -> true
+var rails: Dictionary = {}           ## Vector3i segment -> true (railway, Phase 2; own network like roads, may share a border with a road)
 var power_lines: Dictionary = {}     ## Vector3i segment -> true (own network, may share a border with a road)
 var plants: Dictionary = {}          ## Vector2i parcel -> {"type", "name"} (power plants)
 
@@ -47,23 +49,61 @@ func _init(config: Dictionary) -> void:
 	for d: Dictionary in cfg.get("deposits", []):
 		var pp: Array = d.get("parcel", [0, 0])
 		deposits[Vector2i(int(pp[0]), int(pp[1]))] = {"product": String(d.get("product", "")), "rate_per_min": float(d.get("rate_per_min", 60.0))}
-	if not city_parcels.is_empty():
+	_find_cities()
+
+
+## Groups the city parcels into towns: touching parcels (also diagonally)
+## are one town. Towns are numbered in reading order of their first parcel.
+func _find_cities() -> void:
+	for start in city_parcels:
+		if _city_of.has(start):
+			continue
+		var id := cities.size()
+		var members: Array[Vector2i] = []
+		var todo: Array[Vector2i] = [start]
+		_city_of[start] = id
+		while not todo.is_empty():
+			var c: Vector2i = todo.pop_back()
+			members.append(c)
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var n := c + Vector2i(dx, dy)
+					if not _city_of.has(n) and terrain_id(n) == "stadt":
+						_city_of[n] = id
+						todo.append(n)
 		var sum := Vector2.ZERO
-		for c in city_parcels:
+		var lo := members[0]
+		var hi := members[0]
+		for c in members:
 			sum += Vector2(c) + Vector2(0.5, 0.5)
-		city_center = sum / city_parcels.size()
+			lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.y))
+			hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.y))
+		cities.append({"parcels": members, "center": sum / members.size(), "site": [lo, maxi(hi.x - lo.x, hi.y - lo.y) + 1]})
 
 
-## Top-left parcel and span of the city (a square around its parcels), as [Vector2i, int].
-func city_site() -> Array:
-	if city_parcels.is_empty():
+## Id of the town that parcel [param p] belongs to, or -1.
+func city_at(p: Vector2i) -> int:
+	return int(_city_of.get(p, -1))
+
+
+## Top-left parcel and span of town [param id] (a square around its parcels), as [Vector2i, int].
+func city_site(id: int = 0) -> Array:
+	if id < 0 or id >= cities.size():
 		return [Vector2i.ZERO, 0]
-	var lo := city_parcels[0]
-	var hi := city_parcels[0]
-	for c in city_parcels:
-		lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.y))
-		hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.y))
-	return [lo, maxi(hi.x - lo.x, hi.y - lo.y) + 1]
+	return cities[id]["site"]
+
+
+## Name of town [param id] from the data ("cities" list, else "city_name").
+func city_name(id: int) -> String:
+	var own: Array = cfg.get("cities", [])
+	if id >= 0 and id < own.size() and (own[id] as Dictionary).has("name"):
+		return String(own[id]["name"])
+	return String(cfg.get("city_name", "Stadt")) if id == 0 else "Stadt %d" % (id + 1)
+
+
+## Middle of town [param id] in parcels.
+func city_center(id: int = 0) -> Vector2:
+	return cities[id]["center"] if id >= 0 and id < cities.size() else Vector2.ZERO
 
 
 func in_bounds(p: Vector2i) -> bool:
@@ -95,11 +135,12 @@ func cells() -> Vector2i:
 	return size * parcel_cells
 
 
-## Distance from parcel [param p] to the middle of the city, in parcels.
+## Distance from parcel [param p] to the middle of the nearest town, in parcels.
 func city_distance(p: Vector2i) -> float:
-	if city_parcels.is_empty():
-		return INF
-	return (Vector2(p) + Vector2(0.5, 0.5)).distance_to(city_center)
+	var best := INF
+	for c: Dictionary in cities:
+		best = minf(best, (Vector2(p) + Vector2(0.5, 0.5)).distance_to(c["center"]))
+	return best
 
 
 ## Fixed price of parcel [param p] (0 if it cannot be bought).
@@ -248,6 +289,20 @@ func road_error(seg: Vector3i) -> String:
 	return ""
 
 
+## Why a railway cannot go on segment [param seg], or "" (like roads: not at lake or mountain).
+func rail_error(seg: Vector3i) -> String:
+	var nodes := segment_nodes(seg)
+	if seg.z < 0 or not node_in_bounds(nodes[0]) or not node_in_bounds(nodes[1]):
+		return "Ausserhalb der Karte"
+	if rails.has(seg):
+		return "Hier ist schon ein Gleis"
+	for q in segment_parcels(seg):
+		var tid := terrain_id(q)
+		if tid == "wasser" or tid == "berg":
+			return "Kein Gleis am See oder am Berg"
+	return ""
+
+
 ## Border segments around a site of [param span] parcels at [param p].
 static func site_edges(p: Vector2i, span: int) -> Array[Vector3i]:
 	var out: Array[Vector3i] = []
@@ -261,32 +316,34 @@ static func site_edges(p: Vector2i, span: int) -> Array[Vector3i]:
 
 ## Road nodes at the border of the site (span parcels at p): where a truck
 ## can stop. Empty when no road touches the site.
-func site_road_nodes(p: Vector2i, span: int) -> Array[Vector2i]:
+func site_road_nodes(p: Vector2i, span: int, rail: bool = false) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
+	var net: Dictionary = rails if rail else roads
 	for seg in site_edges(p, span):
-		if roads.has(seg):
+		if net.has(seg):
 			for n in segment_nodes(seg):
 				if not out.has(n):
 					out.append(n)
 	return out
 
 
-func site_connected(p: Vector2i, span: int) -> bool:
-	return not site_road_nodes(p, span).is_empty()
+func site_connected(p: Vector2i, span: int, rail: bool = false) -> bool:
+	return not site_road_nodes(p, span, rail).is_empty()
 
 
-## Corner nodes reachable over one road segment from [param n].
-func road_neighbours(n: Vector2i) -> Array[Vector2i]:
+## Corner nodes reachable over one road (or, with [param rail], railway) segment from [param n].
+func road_neighbours(n: Vector2i, rail: bool = false) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
+	var net: Dictionary = rails if rail else roads
 	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-		if roads.has(segment_between(n, n + d)):
+		if net.has(segment_between(n, n + d)):
 			out.append(n + d)
 	return out
 
 
 ## Shortest road path (corner nodes) from any of [param from] to any of
 ## [param to]; empty when they are not connected.
-func road_path(from: Array[Vector2i], to: Array[Vector2i]) -> Array[Vector2i]:
+func road_path(from: Array[Vector2i], to: Array[Vector2i], rail: bool = false) -> Array[Vector2i]:
 	var prev := {}
 	var queue: Array[Vector2i] = []
 	for n in from:
@@ -302,7 +359,7 @@ func road_path(from: Array[Vector2i], to: Array[Vector2i]) -> Array[Vector2i]:
 				n = prev[n]
 				path.push_front(n)
 			return path
-		for m in road_neighbours(n):
+		for m in road_neighbours(n, rail):
 			if not prev.has(m):
 				prev[m] = n
 				queue.append(m)

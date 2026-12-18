@@ -551,11 +551,15 @@ func _page_production() -> void:
 		func(meta: Variant) -> void:
 			close_window()
 			chain_requested.emit(String(meta)))
-	if world.city != null:
-		_bars("Umsatz pro Produkt in der Stadt ($ pro min)", false, func() -> Array[Dictionary]:
+	if not world.cities.is_empty():
+		_bars("Umsatz pro Produkt in den Städten ($ pro min)", false, func() -> Array[Dictionary]:
 			var rows: Array[Dictionary] = []
-			for prod: String in world.city.sold:
-				var v := world.city.delivered_per_min(prod, world.time) * world.city.unit_price(prod)
+			var sums: Dictionary = {}
+			for c in world.cities:
+				for prod: String in c.sold:
+					sums[prod] = float(sums.get(prod, 0.0)) + c.delivered_per_min(prod, world.time) * c.unit_price(prod)
+			for prod: String in sums:
+				var v: float = sums[prod]
 				rows.append({"label": world.reg.display_name(prod), "value": v, "text": WorldSim.format_money(v), "color": UiTheme.OK})
 			return rows)
 
@@ -570,7 +574,7 @@ func _on_site_meta(meta: Variant) -> void:
 
 
 func _page_assets() -> void:
-	var names := {"land": "Land", "hallen": "Fabrikhallen", "anlagen": "Maschinen und Einbauten", "foerderanlagen": "Förderanlagen", "lkw": "Lkw", "strassen": "Strassen", "strom": "Stromnetz und Kraftwerke"}
+	var names := {"land": "Land", "hallen": "Fabrikhallen", "anlagen": "Maschinen und Einbauten", "foerderanlagen": "Förderanlagen", "lkw": "Lkw", "strassen": "Strassen", "gleise": "Gleise", "zuege": "Züge", "strom": "Stromnetz und Kraftwerke"}
 	_kpis([
 		["Gesamtvermögen", func() -> Array: return [WorldSim.format_money(world.net_worth()), UiTheme.TEXT]],
 		["davon Geld", func() -> Array: return _money(world.money)],
@@ -636,8 +640,8 @@ func _page_trade() -> void:
 	for k: String in world.stats.series:
 		if k.begins_with("prod:"):
 			prods[k.substr(5)] = true
-	if world.city != null:
-		for p: String in world.city.needs:
+	for c in world.cities:
+		for p: String in c.needs:
 			prods[p] = true
 	var ids: Array = prods.keys()
 	ids.sort_custom(func(a: String, b: String) -> bool: return world.reg.display_name(a) < world.reg.display_name(b))
@@ -647,8 +651,10 @@ func _page_trade() -> void:
 		tl.add_theme_font_override("font", UiTheme.mono())
 		grid.add_child(tl)
 		var cp := "–"
-		if world.city != null and world.city.wants(p):
-			cp = "%s / %s" % [WorldSim.format_money(world.city.unit_price(p)), world.reg.unit(p).strip_edges() if not world.reg.unit(p).strip_edges().is_empty() else "Stück"]
+		for c in world.cities:
+			if c.wants(p):
+				cp = "%s / %s" % [WorldSim.format_money(c.unit_price(p)), world.reg.unit(p).strip_edges() if not world.reg.unit(p).strip_edges().is_empty() else "Stück"]
+				break
 		var cl := _label(cp, false, 13)
 		cl.add_theme_font_override("font", UiTheme.mono())
 		grid.add_child(cl)
@@ -658,13 +664,16 @@ func _page_trade() -> void:
 func _page_transport() -> void:
 	_kpis([
 		["Routen", func() -> Array: return ["%d" % world.fleet.routes.size(), UiTheme.TEXT]],
-		["Lkw", func() -> Array: return ["%d" % world.fleet.truck_count(), UiTheme.TEXT]],
-		["Lkw-Kosten", func() -> Array:
-			var n := world.fleet.truck_count()
-			var c := n * (float(world.fleet.cfg.get("workers", 1)) * float(world.economy.cfg.get("wage_per_worker_min", 6.0)) + float(world.fleet.cfg.get("upkeep_per_min", 4.0)))
+		["Lkw", func() -> Array: return ["%d" % world.fleet.vehicle_count(TruckFleet.MODE_TRUCK), UiTheme.TEXT]],
+		["Züge", func() -> Array: return ["%d" % world.fleet.vehicle_count(TruckFleet.MODE_TRAIN), UiTheme.TEXT]],
+		["Fahrzeugkosten", func() -> Array:
+			var c := 0.0
+			for mode: String in [TruckFleet.MODE_TRUCK, TruckFleet.MODE_TRAIN]:
+				var vc := world.fleet.vcfg({"mode": mode})
+				c += world.fleet.vehicle_count(mode) * (float(vc.get("workers", 1)) * float(world.economy.cfg.get("wage_per_worker_min", 6.0)) + float(vc.get("upkeep_per_min", 4.0)))
 			return [WorldSim.format_money(c) + "/min", UiTheme.TEXT]],
 	])
-	var rb := _bars("Auslastung der Routen: geliefert / was die Lkw schaffen (Paletten pro min) · Klick zeigt einen Lkw", true, func() -> Array[Dictionary]:
+	var rb := _bars("Auslastung der Routen: geliefert / was die Fahrzeuge schaffen (Paletten pro min) · Klick zeigt ein Fahrzeug", true, func() -> Array[Dictionary]:
 		var rows: Array[Dictionary] = []
 		for r: Dictionary in world.fleet.routes:
 			var cap := world.fleet.capacity_per_min(r)
@@ -680,19 +689,38 @@ func _page_transport() -> void:
 		keys.append(["route:%d:transport" % int(r["id"]), "Route %d" % int(r["id"])])
 	if not keys.is_empty():
 		_chart("Transport pro Route (Paletten pro min)", "", keys)
-	_note("Lkw-Routen legst du auf der Karte an (Förderanlage oder Fabrik wählen → \"Neue Lkw-Route\").")
+	_note("Routen legst du auf der Karte an (Förderanlage oder Fabrik wählen → \"Neue Lkw-Route\" oder \"Neue Zugroute\").")
 
 
 func _page_city() -> void:
-	var c := world.city
+	for c in world.cities:
+		_city_section(c)
+	_chart("Bedarf gedeckt (Durchschnitt aller Städte)", "percent", [["stadt:deckung", "gedeckt"]], 120.0)
+	_chart("Umsatz in den Städten pro min", "money", [["stadt:umsatz", "Umsatz"]], 120.0)
+	var pops: Array = []
+	for c in world.cities:
+		pops.append(["stadt%d:einwohner" % c.id, c.name])
+	if not pops.is_empty():
+		_chart("Einwohner", "", pops, 120.0)
+
+
+## KPI row, special order and demand bars of one town.
+func _city_section(c: SimCity) -> void:
+	var head := _label("%s" % c.name, true, 15)
+	_win_body.add_child(head)
+	var cid := c.id
 	_kpis([
-		["Einwohner", func() -> Array: return ["%d" % c.population, UiTheme.TEXT]],
-		["Umsatz pro min", func() -> Array: return _money(_per_min("stadt"))],
+		["Einwohner", func() -> Array: return ["%d / %d" % [c.population, c.max_population()], UiTheme.TEXT]],
 		["Bedarf gedeckt Ø", func() -> Array:
-			var v := world.stats.latest("stadt:deckung")
+			var v := world.stats.latest("stadt%d:deckung" % cid)
 			return ["%d %%" % int(v), BarList.util_color(v / 100.0)]],
+		["Sonderauftrag", func() -> Array:
+			if c.order.is_empty():
+				return ["keiner", UiTheme.GREY]
+			return ["%s %d von %d · %d min" % [world.reg.display_name(String(c.order["p"])), int(c.order["n"]), int(c.order["total"]), int(ceilf(float(c.order["left_s"]) / 60.0))], UiTheme.WAIT]],
+		["Aufträge", func() -> Array: return ["%d erfüllt · %d verpasst" % [c.orders_done, c.orders_missed], UiTheme.TEXT]],
 	])
-	_bars("Bedarf gedeckt pro Ware (letzte Minute)", true, func() -> Array[Dictionary]:
+	_bars("%s: Bedarf gedeckt pro Ware (letzte Minute)" % c.name, true, func() -> Array[Dictionary]:
 		var rows: Array[Dictionary] = []
 		for prod: String in c.needs:
 			var cov := c.coverage(prod, world.time) * 100.0
@@ -701,8 +729,6 @@ func _page_city() -> void:
 		func(meta: Variant) -> void:
 			close_window()
 			chain_requested.emit(String(meta)))
-	_chart("Bedarf gedeckt (Durchschnitt aller Waren)", "percent", [["stadt:deckung", "gedeckt"]], 120.0)
-	_chart("Umsatz in der Stadt pro min", "money", [["stadt:umsatz", "Umsatz"]], 120.0)
 
 
 # --- factory statistics ------------------------------------------------------------
@@ -863,12 +889,13 @@ func _page_sites() -> void:
 					else:
 						val.text = "%.0f/min · Haufen %d %%" % [float(rr["through"]), int(rr["util"])]
 					return)
-	if world.city != null:
+	for c in world.cities:
+		var cid := c.id
 		var h := HBoxContainer.new()
 		_win_body.add_child(h)
 		var lamp := _label("●", false, 16)
 		h.add_child(lamp)
-		var name := _label("%s · Stadt" % world.city.name)
+		var name := _label("%s · Stadt" % c.name)
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(name)
 		var val := _label("", false, 13)
@@ -877,12 +904,12 @@ func _page_sites() -> void:
 		var go := _btn("Hin")
 		go.pressed.connect(func() -> void:
 			close_window()
-			jump_requested.emit({"city": true}))
+			jump_requested.emit({"city": cid}))
 		h.add_child(go)
 		_updaters.append(func() -> void:
-			var d := world.stats.latest("stadt:deckung")
+			var d := world.stats.latest("stadt%d:deckung" % cid)
 			lamp.add_theme_color_override("font_color", UiTheme.OK if d >= 50.0 else (UiTheme.WAIT if d > 0.0 else UiTheme.GREY))
-			val.text = "Bedarf gedeckt %d %% · %s/min" % [int(d), WorldSim.format_money(_per_min("stadt"))])
+			val.text = "%d Einw. · gedeckt %d %%" % [c.population, int(d)])
 	_note("Lampe: grün läuft · gelb beobachten · rot Engpass oder Stopp · grau steht (Edit-Modus).")
 
 

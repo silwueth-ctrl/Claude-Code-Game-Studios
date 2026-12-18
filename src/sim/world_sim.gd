@@ -36,7 +36,7 @@ var _link_cap: int
 var region: RegionMap = null   ## Phase 1 map; null in the test area
 var economy: Economy = null    ## Phase 1 account; null in the test area
 var fleet: TruckFleet = null   ## Phase 1 truck routes; null in the test area
-var city: SimCity = null       ## Phase 1 city; null in the test area
+var cities: Array[SimCity] = []   ## the towns of the region (index = city id); empty in the test area
 var grid: PowerGrid = null     ## Phase 1 power network; null in the test area
 var time := 0.0                ## game seconds since start (world clock)
 var _cost_acc := 0.0
@@ -86,7 +86,7 @@ func reset() -> void:
 	region = null
 	economy = null
 	fleet = null
-	city = null
+	cities.clear()
 	grid = null
 	time = 0.0
 	stats = StatsHistory.new()
@@ -370,10 +370,13 @@ func running_costs() -> Dictionary:
 	out["lohn"] += region.mines.size() * economy.mine_wages()
 	out["unterhalt"] += region.mines.size() * float(region.cfg.get("mine", {}).get("upkeep_per_min", 15.0))
 	out["unterhalt"] += region.roads.size() * float(region.cfg.get("road", {}).get("upkeep_per_min", 0.5))
+	out["unterhalt"] += region.rails.size() * float(region.cfg.get("rail", {}).get("upkeep_per_min", 1.0))
 	if fleet != null:
-		var n := fleet.truck_count()
-		out["lohn"] += n * float(fleet.cfg.get("workers", 1)) * float(economy.cfg.get("wage_per_worker_min", 6.0))
-		out["unterhalt"] += n * float(fleet.cfg.get("upkeep_per_min", 4.0))
+		for mode: String in [TruckFleet.MODE_TRUCK, TruckFleet.MODE_TRAIN]:
+			var n := fleet.vehicle_count(mode)
+			var vc := fleet.vcfg({"mode": mode})
+			out["lohn"] += n * float(vc.get("workers", 1)) * float(economy.cfg.get("wage_per_worker_min", 6.0))
+			out["unterhalt"] += n * float(vc.get("upkeep_per_min", 4.0))
 	if grid != null:
 		out["unterhalt"] += region.power_lines.size() * grid.line_upkeep()
 		for q: Vector2i in region.plants:
@@ -402,9 +405,21 @@ func start_region() -> void:
 
 ## Truck fleet and city of a fresh or loaded region.
 func make_region_parts() -> void:
-	fleet = TruckFleet.new(self, reg.region.get("truck", {}))
+	fleet = TruckFleet.new(self, reg.region.get("truck", {}), reg.region.get("rail", {}).get("train", {}))
 	grid = PowerGrid.new(reg.region.get("power", {}))
-	city = SimCity.new(reg, reg.region.get("city", {}), time) if not region.city_parcels.is_empty() else null
+	cities.clear()
+	var base: Dictionary = reg.region.get("city", {})
+	var own: Array = reg.region.get("cities", [])
+	for i in region.cities.size():
+		var cfg := base.duplicate(true)
+		if i < own.size():
+			cfg.merge(own[i], true)
+		cities.append(SimCity.new(reg, cfg, time, i))
+
+
+## Town [param id], or null.
+func city_by_id(id: int) -> SimCity:
+	return cities[id] if id >= 0 and id < cities.size() else null
 
 
 ## True when [param cost] may be spent now (free building, or enough money).
@@ -580,8 +595,9 @@ func site_name(key: String) -> String:
 		var xy := key.substr(3).split("_")
 		var pd: Dictionary = region.plants.get(Vector2i(int(xy[0]), int(xy[1])), {})
 		return String(pd.get("name", "Kraftwerk (weg)"))
-	if key == "stadt" and city != null:
-		return city.name
+	if key.begins_with("stadt"):
+		var c := city_by_id(int(key.substr(5)) if key.length() > 5 else 0)
+		return c.name if c != null else "Stadt"
 	return key
 
 
@@ -603,6 +619,54 @@ func remove_mine(p: Vector2i) -> String:
 ## Price of one road segment.
 func road_cost() -> float:
 	return float(region.cfg.get("road", {}).get("cost_per_segment", 2000.0))
+
+
+## True when this region has trains (a "rail" → "train" entry in region.json).
+func has_trains() -> bool:
+	return region != null and fleet != null and not fleet.train_cfg.is_empty()
+
+
+## Price of one railway segment.
+func rail_cost() -> float:
+	return float(region.cfg.get("rail", {}).get("cost_per_segment", 5000.0))
+
+
+## Builds railway segments on the straight line from corner [param a] to corner
+## [param b] (same row or column), like [method build_road]. Returns [segments built, error or ""].
+func build_rail(a: Vector2i, b: Vector2i) -> Array:
+	if a.x != b.x and a.y != b.y:
+		return [0, "Gleise nur gerade entlang der Parzellengrenzen"]
+	var step := Vector2i(signi(b.x - a.x), signi(b.y - a.y))
+	var built := 0
+	var n := a
+	while n != b:
+		var seg := RegionMap.segment_between(n, n + step)
+		n += step
+		if region.rails.has(seg):
+			continue
+		var err := region.rail_error(seg)
+		if err.is_empty() and not _free() and money < rail_cost():
+			err = "Nicht genug Geld (%s pro Abschnitt)" % format_money(rail_cost())
+		if not err.is_empty():
+			if built > 0:
+				plots_changed.emit()
+			return [built, err]
+		region.rails[seg] = true
+		_spend(rail_cost(), "bau")
+		built += 1
+	if built > 0:
+		plots_changed.emit()
+	return [built, ""]
+
+
+## Removes railway segment [param seg] and refunds it.
+func remove_rail(seg: Vector3i) -> String:
+	if not region.rails.has(seg):
+		return "Hier ist kein Gleis"
+	region.rails.erase(seg)
+	_spend(-rail_cost(), "bau")
+	plots_changed.emit()
+	return ""
 
 
 ## Builds road segments on the straight line from corner [param a] to
@@ -844,8 +908,8 @@ func advance(dt: float) -> void:
 			grid.update(self)
 		for m: SimMine in region.mines.values():
 			m.step(dt, time)
-		if city != null:
-			city.step(dt)
+		for c in cities:
+			c.step(dt, time)
 		fleet.step(dt)
 	for p in plots:
 		if not p.edit_mode:
@@ -908,12 +972,14 @@ func asset_values() -> Dictionary:
 		out["land"] += region.price(c)
 	out["foerderanlagen"] = region.mines.size() * float(region.cfg.get("mine", {}).get("cost", 15000.0))
 	out["strassen"] = region.roads.size() * road_cost()
+	out["gleise"] = region.rails.size() * rail_cost()
 	if grid != null:
 		out["strom"] = region.power_lines.size() * grid.line_cost()
 		for q: Vector2i in region.plants:
 			out["strom"] += float(grid.plant_def(String(region.plants[q]["type"])).get("cost", 0.0))
 	if fleet != null:
-		out["lkw"] = fleet.truck_count() * fleet.truck_cost()
+		out["lkw"] = fleet.vehicle_count(TruckFleet.MODE_TRUCK) * fleet.truck_cost()
+		out["zuege"] = fleet.vehicle_count(TruckFleet.MODE_TRAIN) * fleet.truck_cost({"mode": TruckFleet.MODE_TRAIN})
 	return out
 
 

@@ -7,7 +7,7 @@ extends RefCounted
 ## time stands still).
 ##
 ## A problem: {"key", "kind", "sev", "text", "plot_id", "floor", "cell",
-## "since"}, or on the map {"parcel": Vector2i} / {"truck": id} / {"city": true}
+## "since"}, or on the map {"parcel": Vector2i} / {"truck": id} / {"city": town id}
 ## instead of plot_id. kind is one of KINDS; each kind can be muted for the
 ## alarm sound in the settings.
 ##
@@ -119,7 +119,7 @@ func worst_for(plot_id: int) -> int:
 func _scan_region(world: WorldSim, out: Array[Dictionary]) -> void:
 	var reg := world.reg
 	if world.money < 0.0 and not world.infinite_money:
-		out.append({"key": "konto", "kind": "konto", "sev": SEVERITY["konto"], "text": "Konto im Minus (%s): Zins läuft, Bauen gesperrt" % WorldSim.format_money(world.money), "city": true})
+		out.append({"key": "konto", "kind": "konto", "sev": SEVERITY["konto"], "text": "Konto im Minus (%s): Zins läuft, Bauen gesperrt" % WorldSim.format_money(world.money), "city": 0})
 	for c: Vector2i in world.region.mines:
 		var m: SimMine = world.region.mines[c]
 		if m.full() and world.fleet.routes_at({"kind": "mine", "parcel": c}).is_empty():
@@ -138,10 +138,11 @@ func _scan_region(world: WorldSim, out: Array[Dictionary]) -> void:
 				out.append({"key": "strom|%d" % p.id, "kind": "strom", "sev": 3, "text": "%s: kein Stromanschluss, Maschinen stehen still" % p.name, "plot_id": p.id, "parcel": at})
 			elif f < 0.999:
 				out.append({"key": "strom|%d" % p.id, "kind": "strom", "sev": 2, "text": "%s: zu wenig Strom, läuft mit %d %%" % [p.name, roundi(f * 100.0)], "plot_id": p.id, "parcel": at})
-	if world.city != null:
-		for prod: String in world.city.needs:
-			if world.city.sold.has(prod) and world.stats.has("stadt:" + prod) and world.stats.average("stadt:" + prod, 300.0, world.time) <= 0.0:
-				out.append({"key": "stadt|" + prod, "kind": "stadt", "sev": SEVERITY["stadt"], "text": "%s bekommt keine %s mehr" % [world.city.name, reg.display_name(prod)], "city": true})
+	for c in world.cities:
+		for prod: String in c.needs:
+			var sk := "stadt%d:%s" % [c.id, prod]
+			if c.sold.has(prod) and world.stats.has(sk) and world.stats.average(sk, 300.0, world.time) <= 0.0:
+				out.append({"key": "stadt|%d|%s" % [c.id, prod], "kind": "stadt", "sev": SEVERITY["stadt"], "text": "%s bekommt keine %s mehr" % [c.name, reg.display_name(prod)], "city": c.id})
 
 
 func _add(out: Array[Dictionary], kind: String, p: FactoryPlot, fi: int, cell: Vector2i, text: String) -> void:
