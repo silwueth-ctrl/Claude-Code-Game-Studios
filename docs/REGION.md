@@ -134,3 +134,11 @@ Phase 1 setzt die Fabriken aus Phase 0 in eine kleine Karten-Region. Konzept:
 ## Noch nicht drin
 - Konkurrenz, schwankende Preise, Schrumpfen von Städten, Umspannwerk nur bei Talstadt, Kraftwerke aus dem Produkt
   Windkraftanlage. Alle Zahlen sind Platzhalter.
+
+## Zoom und Detailstufen
+
+- Mausrad zoomt zum Mauszeiger hin (der Punkt unter dem Zeiger bleibt dort).
+- Auf der Karte über einer eigenen Fabrik weit genug hineinzoomen: die Kamera fliegt weich in die Fabrik. Aus der Fabrik herauszoomen: zurück auf die Karte. Die Schwellen liegen mit Abstand auseinander (`ZoomLod.ENTER_FACTOR` 1,7, `LEAVE_FACTOR` 2,4), damit es nicht hin- und herspringt. Taste M fliegt jetzt auch statt zu springen.
+- Karten-Beschriftungen blenden aus, wenn die Kamera sehr weit weg ist (`ZoomLod.label_alpha`).
+- Logik: `src/view/zoom_lod.gd`, Kamerafahrt `CameraRig.fly_to`, Test `tests/unit/view/zoom_lod_test.gd`. Bildoption: `--wheel=<n>`.
+- Noch offen: eine eigene Planetenebene (Ebene 1) und Personen beim Hineinzoomen.
