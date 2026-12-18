@@ -191,3 +191,11 @@ Phase 1 setzt die Fabriken aus Phase 0 in eine kleine Karten-Region. Konzept:
 - Karten-Beschriftungen blenden aus, wenn die Kamera sehr weit weg ist (`ZoomLod.label_alpha`).
 - Logik: `src/view/zoom_lod.gd`, Kamerafahrt `CameraRig.fly_to`, Test `tests/unit/view/zoom_lod_test.gd`. Bildoption: `--wheel=<n>`.
 - Noch offen: eine eigene Planetenebene (Ebene 1) und Personen beim Hineinzoomen.
+
+## Personen beim Hineinzoomen
+
+Nur Darstellung der Zahlen (Konzept: Zoom/LOD), keine eigene Simulation. Werte in `factory_balance.json` unter `people`.
+
+- **Fabrik:** pro Maschine werden so viele Arbeiter gezeigt wie `Economy.machine_workers` sagt, höchstens `max_per_machine` (Deckel, echte Zahl steht im Infopanel). Sie stehen auf freien Zellen neben der Maschine und schauen zu ihr; bei laufender Maschine wippen sie leicht. Die Plätze sind per Seed fest (`PeopleLayout.station_cells`), die Belegschaft sieht beim erneuten Reinzoomen gleich aus. Sichtbar ab Kamera-Abstand `show_distance_plot` bzw. dem Fabrik-Ansichtsabstand.
+- **Stadt:** Passanten (`city_per_1000` je 1000 Einwohner, min/max) gehen auf den Gassen zwischen den Häusern hin und her. Sichtbar auf der Karte ab Abstand `show_distance_city`.
+- Code: `src/sim/people_layout.gd` (rein), `src/view/people_view.gd`, Test `tests/unit/view/people_test.gd`. Bildoption `--pitch=<grad>`.

@@ -93,5 +93,17 @@
       7200,
       0
     ]
+  },
+  "people": {
+    "_doc": "Sichtbare Personen (nur Darstellung der Zahlen, keine eigene Simulation). max_per_machine/max_per_plot: so viele Arbeiter werden höchstens gezeigt (die echte Zahl steht im Infopanel). show_distance_plot: Kamera-Abstand in der Fabrik, bis zu dem Personen erscheinen. city_per_1000: Passanten pro 1000 Einwohner, min/max pro Stadt. show_distance_city: Kamera-Abstand auf der Karte, bis zu dem Passanten erscheinen. walk_speed in m/s, figure_height in m.",
+    "max_per_machine": 4,
+    "max_per_plot": 60,
+    "show_distance_plot": 90.0,
+    "city_per_1000": 3.0,
+    "city_min": 8,
+    "city_max": 60,
+    "show_distance_city": 110.0,
+    "walk_speed": 1.4,
+    "figure_height": 1.8
   }
 }
