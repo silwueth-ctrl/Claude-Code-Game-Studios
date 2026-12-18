@@ -574,7 +574,7 @@ func _on_site_meta(meta: Variant) -> void:
 
 
 func _page_assets() -> void:
-	var names := {"land": "Land", "hallen": "Fabrikhallen", "anlagen": "Maschinen und Einbauten", "foerderanlagen": "Förderanlagen", "lkw": "Lkw", "strassen": "Strassen", "gleise": "Gleise", "zuege": "Züge", "strom": "Stromnetz und Kraftwerke"}
+	var names := {"land": "Land", "hallen": "Fabrikhallen", "anlagen": "Maschinen und Einbauten", "foerderanlagen": "Förderanlagen", "lkw": "Lkw", "strassen": "Strassen", "gleise": "Gleise", "zuege": "Züge", "strom": "Stromnetz und Kraftwerke", "anleihen": "Anleihen", "aktien": "Aktien"}
 	_kpis([
 		["Gesamtvermögen", func() -> Array: return [WorldSim.format_money(world.net_worth()), UiTheme.TEXT]],
 		["davon Geld", func() -> Array: return _money(world.money)],
@@ -594,19 +594,35 @@ func _page_assets() -> void:
 			rows.append({"label": names[k], "value": float(a[k]), "text": WorldSim.format_money(float(a[k]))})
 		return rows, Callable(), h)
 	_chart("Vermögen", "money", [["g:vermoegen", "Vermögen"]])
-	_note("Aktien, Beteiligungen und Anleihen kommen mit dem Kapitalmarkt (Phase 2). Abreissen und Verkaufen gibt den vollen Preis zurück.")
+	if world.capital != null:
+		_chart("Anleihen und Aktien", "money", [["g:wertpapiere", "Wertpapiere"], ["g:kredite", "Kredite"]])
+	_note("Anleihen und Aktien stehen mit ihrem aktuellen Wert drin, Kredite werden abgezogen (Bank & Börse, N). Abreissen und Verkaufen gibt den vollen Preis zurück.")
 
 
 func _page_debt() -> void:
 	var rate := float(world.economy.cfg.get("debt_interest_per_min", 0.0005))
+	var cap := world.capital
 	_kpis([
-		["Schulden", func() -> Array: return [WorldSim.format_money(maxf(0.0, -world.money)), UiTheme.BAD if world.money < 0.0 else UiTheme.TEXT_DIM]],
-		["Zinssatz", func() -> Array: return ["%.2f %% pro min" % (rate * 100.0), UiTheme.TEXT]],
+		["Kredite", func() -> Array: return [WorldSim.format_money(cap.loan_total() if cap else 0.0), UiTheme.BAD if cap and cap.loan_total() > 0.0 else UiTheme.TEXT_DIM]],
+		["Kreditzins jetzt", func() -> Array: return [WorldSim.format_money(cap.interest_per_min() if cap else 0.0) + "/min", UiTheme.TEXT]],
+		["Raten jetzt", func() -> Array: return [WorldSim.format_money(cap.instalments_per_min() if cap else 0.0) + "/min", UiTheme.TEXT]],
+		["Kreditzinsen gezahlt", func() -> Array: return [WorldSim.format_money(-float(world.economy.totals.get("kreditzins", 0.0))), UiTheme.TEXT]],
+	])
+	_kpis([
+		["Überzogen (Minus)", func() -> Array: return [WorldSim.format_money(maxf(0.0, -world.money)), UiTheme.BAD if world.money < 0.0 else UiTheme.TEXT_DIM]],
+		["Überziehungszins", func() -> Array: return ["%.2f %% pro min" % (rate * 100.0), UiTheme.TEXT]],
 		["Zinsen jetzt", func() -> Array: return [WorldSim.format_money(world.economy.interest(world.money)) + "/min", UiTheme.BAD if world.money < 0.0 else UiTheme.TEXT_DIM]],
 		["Zinsen gezahlt", func() -> Array: return [WorldSim.format_money(-float(world.economy.totals.get("zinsen", 0.0))), UiTheme.TEXT]],
 	])
-	_chart("Schulden", "money", [["g:schulden", "Schulden"]])
-	_note("Kredite aufnehmen kommt später. Im Minus zahlst du Zins auf die Schulden, die Fabriken laufen weiter und Bauen geht erst wieder im Plus – es gibt keinen Bankrott.")
+	if cap:
+		_chart("Kredite und Überziehung", "money", [["g:kredite", "Kredite bei der Bank"], ["g:schulden", "Überzogen"]])
+		var b := _btn("Kredit aufnehmen oder tilgen (Bank & Börse, N)")
+		b.pressed.connect(func() -> void: game.capital_panel.open(0))
+		_win_body.add_child(b)
+		_note("Kredite laufen über die Bank: fester Zins, Raten pro Minute, früher tilgen kostet nichts. Im Minus zahlst du zusätzlich Überziehungszins, die Fabriken laufen weiter und Bauen geht erst wieder im Plus – es gibt keinen Bankrott.")
+	else:
+		_chart("Schulden", "money", [["g:schulden", "Schulden"]])
+		_note("Im Minus zahlst du Zins auf die Schulden, die Fabriken laufen weiter und Bauen geht erst wieder im Plus – es gibt keinen Bankrott.")
 
 
 func _page_insurance() -> void:

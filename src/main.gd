@@ -37,6 +37,7 @@ extends Node3D
 ##   --power=ax,ay,bx,by region: power line between two corners · --plant=x,y[,type] power plant
 ##   --print       print account and bookings (headless balance checks)
 ##   --overlay=<a,b> region: switch on map overlays (fluss, probleme, besitz, finanzen, produktion, nachfrage, strom)
+##   --bank=<a,b>   region: loan:<$>, bond:<$>, stock:<id>:<n> (deals for screenshots) · --capital[=tab] open Bank & Börse
 ##   --stats=<Reiter> open the statistics menu on a tab (Übersicht, Produktion …)
 ##   --plotstats   open the statistics of the current factory
 ##   --sites       open the site list
@@ -83,6 +84,7 @@ var settings: GameSettings
 var sound: SoundBoard
 var ambience: FactoryAmbience
 var problems := Problems.new()
+var capital_panel: CapitalPanel   ## Bank & Börse window (region only)
 var dash: Dashboards          ## statistics menu, site list, factory statistics, mini display
 var chain_view: ChainView     ## full-screen production chain overview
 var overlays: MapOverlays     ## switchable map overlays (region only)
@@ -141,6 +143,9 @@ func _ready() -> void:
 	dash = Dashboards.new()
 	dl.add_child(dash)
 	dash.setup(self)
+	capital_panel = CapitalPanel.new()
+	dl.add_child(capital_panel)
+	capital_panel.setup(self)
 	chain_view = ChainView.new()
 	dl.add_child(chain_view)
 	chain_view.setup(self)
@@ -424,6 +429,10 @@ func _on_action(a: String) -> void:
 	elif a == "toggle_stats":
 		dash.toggle("stats")
 		return
+	elif a == "toggle_capital":
+		if world.is_region():
+			capital_panel.toggle()
+		return
 	elif a == "toggle_sites":
 		dash.toggle("sites")
 		return
@@ -437,7 +446,8 @@ func _on_action(a: String) -> void:
 		if current_plot != null and not map_mode:
 			dash.toggle("plot", current_plot.id)
 		return
-	elif a == "tool_select" and (chain_view.visible or dash.is_open()):
+	elif a == "tool_select" and (chain_view.visible or dash.is_open() or capital_panel.is_open()):
+		capital_panel.close_window()
 		chain_view.close()
 		dash.close_window()
 		dash.rename.close()
@@ -1026,6 +1036,18 @@ func _apply_cmdline() -> void:
 				_map_hud.set_overlay(layer, true)
 		elif a.begins_with("--stats="):
 			dash.open_tab(a.split("=")[1])
+		elif a.begins_with("--bank="):
+			for deal: String in a.split("=")[1].split(","):
+				var q := deal.split(":")
+				match q[0]:
+					"loan":
+						world.capital.take_loan(world, float(q[1]))
+					"bond":
+						world.capital.buy_bond(world, float(q[1]))
+					"stock":
+						world.capital.buy_stock(world, q[1], int(q[2]))
+		elif a.begins_with("--capital"):
+			capital_panel.open(int(a.split("=")[1]) if "=" in a else 0)
 		elif a == "--plotstats":
 			dash.open("plot", current_plot.id)
 		elif a == "--sites":
@@ -1081,7 +1103,7 @@ func _apply_cmdline() -> void:
 # --- Phase 1: region map ----------------------------------------------------
 
 func _over_ui(screen: Vector2) -> bool:
-	if dash.is_over_ui(screen) or chain_view.visible:
+	if dash.is_over_ui(screen) or capital_panel.is_over_ui(screen) or chain_view.visible:
 		return true
 	return _hud.is_over_ui(screen) or (_map_hud != null and _map_hud.visible and _map_hud.is_over_ui(screen))
 
@@ -1161,6 +1183,7 @@ func _setup_region_ui() -> void:
 		_map_hud.plan_confirmed.connect(_plan_confirm)
 		_map_hud.plan_cancelled.connect(_plan_cancel)
 		dash.add_buttons(_map_hud.overview_box, 0)
+		capital_panel.add_button(_map_hud.overview_box, 0)
 		_map_hud.overlay_toggled.connect(func(layer: String, on: bool) -> void: overlays.set_layer(layer, on))
 		_map_hud.rename_requested.connect(func(key: String) -> void: dash.rename.open(key, world.site_name(key)))
 		_map_hud.route_cancelled.connect(_cancel_route)

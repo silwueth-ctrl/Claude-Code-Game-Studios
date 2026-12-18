@@ -48,7 +48,7 @@ static func capture(world: WorldSim) -> Dictionary:
 		var plants := []
 		for q: Vector2i in world.region.plants:
 			plants.append([q.x, q.y, String(world.region.plants[q]["type"]), String(world.region.plants[q]["name"])])
-		out["region"] = {"owned": owned, "sites": sites, "mines": mines, "roads": roads, "rails": rails, "power_lines": lines, "plants": plants, "economy": world.economy.to_dict(),
+		out["region"] = {"owned": owned, "sites": sites, "mines": mines, "roads": roads, "rails": rails, "power_lines": lines, "plants": plants, "economy": world.economy.to_dict(), "capital": world.capital.to_dict() if world.capital != null else {},
 			"routes": world.fleet.to_list(), "city": world.cities[0].to_dict() if not world.cities.is_empty() else {}, "cities": world.cities.map(func(c: SimCity) -> Dictionary: return c.to_dict())}
 	for p: FactoryPlot in world.plots:
 		var e := {
@@ -138,6 +138,8 @@ static func apply(world: WorldSim, data: Dictionary) -> String:
 			world.link_docks(a, da.id, b, db.id)
 	if data.has("region"):
 		world.fleet.from_list(data["region"].get("routes", []))
+		if world.capital != null:
+			world.capital.from_dict(data["region"].get("capital", {}))
 		var saved: Array = data["region"].get("cities", [])
 		if saved.is_empty() and data["region"].has("city") and not world.cities.is_empty():
 			saved = [data["region"]["city"]]   # old save: one town

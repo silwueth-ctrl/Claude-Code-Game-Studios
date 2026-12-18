@@ -687,7 +687,7 @@ const _HELP := [
 	[["KAMERA", ""], ["Rechts ziehen", "schwenken"], ["Mitte, Shift+Rechts", "drehen"], ["Mausrad", "zoomen"], ["W A S D", "verschieben"],
 	 ["Q / E", "drehen"], ["Bild auf / ab", "Stockwerk wechseln"], ["U", "Dach ein / aus"]],
 	[["SPIEL", ""], ["Leertaste", "Pause"], ["1 / 2 / 3", "Tempo 1x / 2x / 4x"], ["H", "diese Hilfe"], ["F1 oder ^", "Konsole"]],
-	[["ÜBERBLICK", ""], ["G", "Statistik (alle Reiter)"], ["I", "Statistik dieser Fabrik"], ["L", "Standorte"], ["J", "Produktionskette"], ["M / K", "Karte / Konto"]],
+	[["ÜBERBLICK", ""], ["G", "Statistik (alle Reiter)"], ["I", "Statistik dieser Fabrik"], ["L", "Standorte"], ["J", "Produktionskette"], ["M / K", "Karte / Konto"], ["N", "Bank & Börse (Kredite, Anleihen, Aktien)"]],
 ]
 
 

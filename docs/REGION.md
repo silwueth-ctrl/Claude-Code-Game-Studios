@@ -97,6 +97,22 @@ Phase 1 setzt die Fabriken aus Phase 0 in eine kleine Karten-Region. Konzept:
 - Alle Zahlen in `region.json`: `city` ist die Vorgabe für alle, `cities` überschreibt
   pro Stadt (Name, Bevölkerung, Preisfaktor, Bedarf); `city.growth`, `city.orders`.
 
+## Kapitalmarkt (Phase 2): Bank & Börse
+- Fenster **Bank & Börse** (Taste **N** oder Knopf unten links), drei Reiter. Code `src/sim/capital_market.gd`,
+  Fenster `src/ui/capital_panel.gd`, Zahlen in `region.json` unter `capital` (Platzhalter), Test `tests/unit/sim/capital_market_test.gd`.
+- **Kredite:** Rahmen = 50 % von allem, was man besitzt (mindestens 100'000, höchstens 2 Mio.). Zins pro Minute
+  0,03 % plus bis 0,03 % je nach genutztem Rahmen, fest beim Aufnehmen. Rückzahlung in gleichen Raten über 120 Minuten,
+  früher tilgen (ganz oder 10'000) kostet nichts. Reicht das Geld nicht, rutscht das Konto ins Minus (Überziehungszins, kein Bankrott).
+- **Staatsanleihen:** Geld parken, 0,02 % pro Minute, kein Kursrisiko, zum Nennwert jederzeit verkäuflich.
+- **Aktien:** sechs NPC-Firmen. Kurs = Grundkurs mit Wachstum × Leistung der Firma (langsam schwankend) × Marktstimmung
+  (alle Firmen, je nach Beta). Gleicher Seed = gleiche Kurse. Dividende alle 10 Minuten, wächst mit der Leistung.
+  1 % Gebühr pro Kauf und Verkauf, höchstens 40 % einer Firma. Kurse und Bestände werden gespeichert.
+- Vermögen zählt Anleihen und Aktien dazu und zieht Kredite ab. Konto zeigt Kreditzinsen, Erträge und Gebühren,
+  Statistik → Kredite und Vermögen haben Verlauf.
+- Für Bilder: `--bank=loan:100000,bond:50000,stock:nordstahl:200` und `--capital=0|1|2`.
+- Noch nicht: Börsengang der eigenen Firma, Beteiligungen an Fabriken, Übernahmen, Versicherungen, Rohstoff-Terminmarkt,
+  Immobilien-Investments, Kursmeldungen.
+
 ## Strom
 - Fabriken brauchen eine **Stromleitung**. Sie läuft wie eine Strasse auf den
   Parzellengrenzen (Werkzeug "Stromleitung ziehen", 600 $ pro Abschnitt), ist aber
@@ -132,5 +148,5 @@ Phase 1 setzt die Fabriken aus Phase 0 in eine kleine Karten-Region. Konzept:
 - Alle Zahlen sind Platzhalter in `region.json`.
 
 ## Noch nicht drin
-- Konkurrenz, schwankende Preise, Schrumpfen von Städten, Umspannwerk nur bei Talstadt, Kraftwerke aus dem Produkt
+- Konkurrenz, schwankende Warenpreise, Schrumpfen von Städten, Umspannwerk nur bei Talstadt, Kraftwerke aus dem Produkt
   Windkraftanlage. Alle Zahlen sind Platzhalter.
