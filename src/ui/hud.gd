@@ -56,6 +56,8 @@ var _bar_rate: Array = []
 var _info_text: RichTextLabel
 var _info_spark: Sparkline
 var _info_extra: VBoxContainer
+var _info_tabs: InfoTabs
+var bottom_bar: HBoxContainer   ## Meldungen, Einstellungen, Speichern … (other UI adds buttons)
 var _tooltip: PanelContainer
 var _tooltip_text: RichTextLabel
 var _tooltip_spark: Sparkline
@@ -135,7 +137,7 @@ func setup(g: Node) -> void:
 	_toast_box = CenterContainer.new()
 	_toast_box.anchor_left = 0.0
 	_toast_box.anchor_right = 1.0
-	_toast_box.offset_top = 74
+	_toast_box.offset_top = 150
 	_toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast_box.modulate.a = 0.0
 	_root.add_child(_toast_box)
@@ -685,6 +687,7 @@ const _HELP := [
 	[["KAMERA", ""], ["Rechts ziehen", "schwenken"], ["Mitte, Shift+Rechts", "drehen"], ["Mausrad", "zoomen"], ["W A S D", "verschieben"],
 	 ["Q / E", "drehen"], ["Bild auf / ab", "Stockwerk wechseln"], ["U", "Dach ein / aus"]],
 	[["SPIEL", ""], ["Leertaste", "Pause"], ["1 / 2 / 3", "Tempo 1x / 2x / 4x"], ["H", "diese Hilfe"], ["F1 oder ^", "Konsole"]],
+	[["ÜBERBLICK", ""], ["G", "Statistik (alle Reiter)"], ["I", "Statistik dieser Fabrik"], ["L", "Standorte"], ["J", "Produktionskette"], ["M / K", "Karte / Konto"]],
 ]
 
 
@@ -744,6 +747,7 @@ func _build_floor_panel() -> void:
 	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var h := HBoxContainer.new()
 	p.add_child(h)
+	bottom_bar = h
 	_problems_btn = _button("Meldungen", true)
 	_problems_btn.tooltip_text = "Alle Probleme in laufenden Fabriken, das wichtigste zuerst. Klick auf eine Meldung springt hin."
 	_problems_btn.toggled.connect(func(on: bool) -> void:
@@ -1073,6 +1077,9 @@ func _build_info_panel() -> void:
 	_info_title.custom_minimum_size.x = 230
 	_info_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	head.add_child(_info_title)
+	_info_tabs = InfoTabs.new(game.world.reg.bal("stats", "ranges_s", [300, 1800, 7200, 0]))
+	v.add_child(_info_tabs)
+	v = _info_tabs.status
 	_info_bars = VBoxContainer.new()
 	_info_bars.visible = false
 	v.add_child(_info_bars)
@@ -1316,12 +1323,40 @@ func refresh() -> void:
 	_refresh_info()
 
 
+## Opens page [param i] (0 Status, 1 Verlauf, 2 Technik) of the info panel.
+func set_info_page(i: int) -> void:
+	refresh()
+	_info_tabs.set_page(i)
+
+
 func _fmt_time(t: float) -> String:
 	var s := int(t)
 	return "%02d:%02d" % [s / 60, s % 60]
 
 
 func _refresh_info() -> void:
+	var plot: FactoryPlot = game.current_plot
+	if plot == null:
+		return
+	_refresh_info_status()
+	_info_tabs.set_context(_info_context(), game.world)
+	_info_tabs.refresh_pages()
+
+
+## Inspect context of the current selection (or the whole factory).
+func _info_context() -> Dictionary:
+	var plot: FactoryPlot = game.current_plot
+	var sel: Dictionary = game.selection
+	var kind := String(sel.get("kind", ""))
+	if kind.is_empty():
+		return {"kind": "plot", "plot": plot.id}
+	var ctx := sel.duplicate()
+	ctx["plot"] = plot.id
+	ctx["floor"] = plot.current_floor
+	return ctx
+
+
+func _refresh_info_status() -> void:
 	var plot: FactoryPlot = game.current_plot
 	if plot == null:
 		return
@@ -1530,6 +1565,46 @@ func _refresh_info() -> void:
 		_info_text.text = UiTheme.bb(t)
 		var wh := plot.sim.warehouse
 		_set_extra("forklift|%d|%s|%s|%d|%d" % [f.id, f.src_key, f.dst_key, wh.pickup_places().size(), wh.target_places().size()])
+	elif sel.get("kind", "") == "belt" and plot.sim.belts.has(sel["cell"]):
+		var b: SimBelt = plot.sim.belts[sel["cell"]]
+		_info_title.text = "Förderband"
+		_info_icon.texture = ModelCatalog.icon("foerderband")
+		_info_icon.visible = _info_icon.texture != null
+		_info_spark.visible = false
+		var dirs := ["nach +x (rechts)", "nach +y (unten)", "nach −x (links)", "nach −y (oben)"]
+		var t := "Durchsatz hier: [b]%.1f[/b] Stück pro min\n" % (b.passed.per_minute(now) if b.passed else 0.0)
+		t += "Liegt gerade drauf: %d\nRichtung: %s" % [b.items.size(), dirs[b.dir]]
+		if b.curved:
+			t += "\n[color={DIM}]Kurve: läuft langsamer.[/color]"
+		if not b.items.is_empty():
+			var what := {}
+			for it: Dictionary in b.items:
+				what[reg.display_name(String(it["p"]))] = true
+			t += "\nTransportiert: %s" % ", ".join(what.keys())
+		_info_text.text = UiTheme.bb(t)
+		_set_extra("")
+	elif sel.get("kind", "") == "crossing" and plot.sim.crossings.has(sel["cell"]):
+		var lanes: Array = plot.sim.crossings[sel["cell"]]
+		_info_title.text = "Band-Kreuzung"
+		_info_spark.visible = false
+		var names := ["+x", "+y", "−x", "−y"]
+		var t := "Durchsatz pro Richtung (Stück pro min):\n"
+		for i in lanes.size():
+			var lane: SimBelt = lanes[i]
+			t += "%s: %.1f\n" % [names[i], lane.passed.per_minute(now) if lane.passed else 0.0]
+		_info_text.text = UiTheme.bb(t)
+		_set_extra("")
+	elif sel.get("kind", "") == "track" and plot.sim.tracks.has(sel["cell"]):
+		var wh := plot.sim.warehouse
+		_info_title.text = "Stapler-Strecke"
+		_info_spark.visible = false
+		var moving := 0
+		for f: SimForklift in wh.forklifts:
+			if f.moving:
+				moving += 1
+		var t := "Strecke: %d Felder · %d Stapler\nGerade unterwegs: [b]%d[/b]\nAuslastung der Stapler: [b]%d %%[/b]" % [plot.sim.tracks.size(), wh.forklifts.size(), moving, int(round(wh.utilisation(now) * 100.0))]
+		_info_text.text = UiTheme.bb(t)
+		_set_extra("")
 	else:
 		_info_title.text = "%s · %s" % [plot.name, reg.plot_sizes[plot.size_id]["name"]]
 		if plot.floors.size() > 1:

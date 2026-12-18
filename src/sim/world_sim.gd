@@ -39,6 +39,11 @@ var fleet: TruckFleet = null   ## Phase 1 truck routes; null in the test area
 var city: SimCity = null       ## Phase 1 city; null in the test area
 var time := 0.0                ## game seconds since start (world clock)
 var _cost_acc := 0.0
+var stats := StatsHistory.new()   ## time series for the Verlauf pages and dashboards
+var recorder: StatsRecorder       ## fills [member stats] every few seconds
+var site_income: Dictionary = {}  ## site key ("f3", "mine:4_1") -> total money earned
+var _site_meters: Dictionary = {} ## site key -> RateMeter of money earned
+var problem_counts: Dictionary = {}  ## plot id -> open problems (set by the notification scan)
 
 
 func _init(registry: DataRegistry) -> void:
@@ -49,6 +54,7 @@ func _init(registry: DataRegistry) -> void:
 	_hist_max = int(reg.bal("history_samples", "", 60))
 	_travel_s = float(reg.bal("dock_link", "travel_s", 8.0))
 	_link_cap = int(reg.bal("dock_link", "buffer_items", 30))
+	recorder = StatsRecorder.new(float(reg.bal("stats", "interval_s", 5.0)))
 
 
 ## Adds a plot of [param size_id] to the right of the existing ones, or at
@@ -81,6 +87,11 @@ func reset() -> void:
 	fleet = null
 	city = null
 	time = 0.0
+	stats = StatsHistory.new()
+	recorder.reset()
+	site_income.clear()
+	_site_meters.clear()
+	problem_counts.clear()
 	plots.clear()
 	links.clear()
 	_next_plot_id = 1
@@ -488,7 +499,63 @@ func restore_mine(p: Vector2i) -> void:
 	var dep: Dictionary = region.deposits[p]
 	var prod := String(dep["product"])
 	var liquid := reg.is_liquid(prod)
-	region.mines[p] = SimMine.new(p, prod, float(dep["rate_per_min"]), float(region.cfg.get("mine", {}).get("stock_pallets", 12)) * per_pallet(prod), liquid, time)
+	var m := SimMine.new(p, prod, float(dep["rate_per_min"]), float(region.cfg.get("mine", {}).get("stock_pallets", 12)) * per_pallet(prod), liquid, time)
+	m.name = _unique_name("Förderanlage %s" % reg.display_name(prod))
+	region.mines[p] = m
+
+
+## [param base], or "<base> 2", "<base> 3" ... when a site already has that name.
+func _unique_name(base: String) -> String:
+	var taken := {}
+	for pl in plots:
+		taken[pl.name] = true
+	if region != null:
+		for mm: SimMine in region.mines.values():
+			taken[mm.name] = true
+	if not taken.has(base):
+		return base
+	var i := 2
+	while taken.has("%s %d" % [base, i]):
+		i += 1
+	return "%s %d" % [base, i]
+
+
+## Renames a factory ("f<id>") or Förderanlage ("mine:<x>_<y>"). Returns "" or an error.
+func rename_site(key: String, new_name: String) -> String:
+	var n := new_name.strip_edges()
+	if n.is_empty():
+		return "Der Name darf nicht leer sein"
+	if n.length() > 32:
+		return "Höchstens 32 Zeichen"
+	if key.begins_with("f"):
+		var p := plot_by_id(int(key.substr(1)))
+		if p == null:
+			return "Fabrik nicht gefunden"
+		p.name = n
+	elif key.begins_with("mine:") and region != null:
+		var xy := key.substr(5).split("_")
+		var m: SimMine = region.mines.get(Vector2i(int(xy[0]), int(xy[1])))
+		if m == null:
+			return "Förderanlage nicht gefunden"
+		m.name = n
+	else:
+		return "Kann nicht umbenannt werden"
+	plots_changed.emit()
+	return ""
+
+
+## Display name of a site key ("f3", "mine:4_1", "stadt").
+func site_name(key: String) -> String:
+	if key.begins_with("f"):
+		var p := plot_by_id(int(key.substr(1)))
+		return p.name if p else "Fabrik (weg)"
+	if key.begins_with("mine:") and region != null:
+		var xy := key.substr(5).split("_")
+		var m: SimMine = region.mines.get(Vector2i(int(xy[0]), int(xy[1])))
+		return m.name if m else "Förderanlage (weg)"
+	if key == "stadt" and city != null:
+		return city.name
+	return key
 
 
 ## Pieces (litres for a liquid) on one pallet of [param prod].
@@ -617,6 +684,7 @@ func sell_pallets(plot: FactoryPlot, product: String, count: int = -1, floor_idx
 	if sold > 0:
 		_set_money(money + earned)
 		trader_income += earned
+		credit_site("f%d" % plot.id, earned)
 		if economy != null:
 			economy.book("haendler", earned, time)
 	return [sold, earned]
@@ -673,6 +741,7 @@ func advance(dt: float) -> void:
 			p.step(dt)
 	if not links.is_empty():
 		_transfer()
+	recorder.step(self, dt)
 	_hist_acc += dt
 	if _hist_acc >= _hist_interval:
 		_hist_acc = 0.0
@@ -684,6 +753,62 @@ func advance(dt: float) -> void:
 					m.history.append(m.out_meter.per_minute(f.time))
 					if m.history.size() > _hist_max:
 						m.history = m.history.slice(m.history.size() - _hist_max)
+
+
+## Books [param amount] earned by the site [param key] ("f<plot id>" or
+## "mine:<x>_<y>") for the per-site statistics.
+func credit_site(key: String, amount: float) -> void:
+	site_income[key] = float(site_income.get(key, 0.0)) + amount
+	if not _site_meters.has(key):
+		_site_meters[key] = RateMeter.new(60.0, time)
+	(_site_meters[key] as RateMeter).add(time, amount)
+
+
+## Money per minute the site [param key] earned over the last minute.
+func site_income_per_min(key: String) -> float:
+	var m: RateMeter = _site_meters.get(key)
+	return m.per_minute(time) if m != null else 0.0
+
+
+## Running costs of a site per minute: a live factory's wages and upkeep,
+## a Förderanlage's wages and upkeep.
+func site_costs_per_min(key: String) -> float:
+	if economy == null:
+		return 0.0
+	if key.begins_with("f"):
+		var p := plot_by_id(int(key.substr(1)))
+		return economy.plot_costs(p) if p != null and not p.edit_mode else 0.0
+	if key.begins_with("mine:"):
+		return economy.mine_wages() + float(region.cfg.get("mine", {}).get("upkeep_per_min", 15.0))
+	return 0.0
+
+
+## What the company owns besides cash, by kind (region only):
+## {"land", "hallen", "anlagen", "foerderanlagen", "lkw", "strassen"}.
+func asset_values() -> Dictionary:
+	var out := {"land": 0.0, "hallen": 0.0, "anlagen": 0.0, "foerderanlagen": 0.0, "lkw": 0.0, "strassen": 0.0}
+	for p in plots:
+		if economy != null:
+			out["hallen"] += economy.hall_cost(p.size_id)
+			out["anlagen"] += economy.plot_value(p)
+	if region == null:
+		return out
+	for c: Vector2i in region.owned:
+		out["land"] += region.price(c)
+	out["foerderanlagen"] = region.mines.size() * float(region.cfg.get("mine", {}).get("cost", 15000.0))
+	out["strassen"] = region.roads.size() * road_cost()
+	if fleet != null:
+		out["lkw"] = fleet.truck_count() * fleet.truck_cost()
+	return out
+
+
+## Cash plus everything owned.
+func net_worth() -> float:
+	var v := money
+	var a := asset_values()
+	for k: String in a:
+		v += float(a[k])
+	return v
 
 
 static func format_money(v: float) -> String:

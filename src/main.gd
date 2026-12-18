@@ -33,6 +33,13 @@ extends Node3D
 ##   --road=<x1,y1,x2,y2>  region: build a straight road between two parcel corners
 ##   --route=<a>><b>   region: truck route; a = mine:x,y or dock:px,py,cx,cy (factory parcel, dock cell), b = dock:... or city
 ##   --trucks=<n>      region: the last route gets n trucks
+##   --overlay=<a,b> region: switch on map overlays (fluss, probleme, besitz, finanzen, produktion, nachfrage)
+##   --stats=<Reiter> open the statistics menu on a tab (Übersicht, Produktion …)
+##   --plotstats   open the statistics of the current factory
+##   --sites       open the site list
+##   --chain=<product> open the production chain overview
+##   --rename=<key>:<name> rename a site (f3, mine:4_1)
+##   --infotab=<0|1|2> open page Status / Verlauf / Technik of the info panel
 ##   --selecttruck=<id> region: select a truck on the map
 ##   --routefrom=<x,y> region: start planning a route at the mine on parcel x,y
 ##   --routes          region: open the route overview
@@ -73,6 +80,9 @@ var settings: GameSettings
 var sound: SoundBoard
 var ambience: FactoryAmbience
 var problems := Problems.new()
+var dash: Dashboards          ## statistics menu, site list, factory statistics, mini display
+var chain_view: ChainView     ## full-screen production chain overview
+var overlays: MapOverlays     ## switchable map overlays (region only)
 var _sun: DirectionalLight3D
 var _scan_t := 0.0
 var _delivered_seen: Dictionary = {}   ## "plot|product" already delivered once
@@ -119,6 +129,15 @@ func _ready() -> void:
 	_hud = Hud.new()
 	add_child(_hud)
 	_hud.setup(self)
+	var dl := CanvasLayer.new()
+	dl.layer = 5
+	add_child(dl)
+	dash = Dashboards.new()
+	dl.add_child(dash)
+	dash.setup(self)
+	chain_view = ChainView.new()
+	dl.add_child(chain_view)
+	chain_view.setup(self)
 	_connect_input()
 	_connect_hud()
 	_focus_plot(current_plot)
@@ -252,6 +271,15 @@ func _connect_hud() -> void:
 					_hud.toast(err)
 		_hud.refresh())
 	_hud.problem_clicked.connect(jump_to)
+	dash.jump_requested.connect(jump_to)
+	dash.chain_requested.connect(func(prod: String) -> void: chain_view.open(prod))
+	chain_view.jump_requested.connect(jump_to)
+	dash.rename_confirmed.connect(func(key: String, n: String) -> void:
+		var e := world.rename_site(key, n)
+		_hud.toast(e if not e.is_empty() else "Umbenannt in „%s“" % n.strip_edges())
+		_hud.rebuild_plot_list()
+		if _map_hud:
+			_map_hud.refresh())
 	_hud.sell_requested.connect(func(prod: String, count: int, fl: int, rack: int) -> void:
 		_hud.toast(sell(prod, count, fl, rack)))
 	_hud.settings_changed.connect(func() -> void:
@@ -385,6 +413,29 @@ func toggle_mode() -> void:
 
 
 func _on_action(a: String) -> void:
+	if _hud.console_open():
+		pass
+	elif a == "toggle_stats":
+		dash.toggle("stats")
+		return
+	elif a == "toggle_sites":
+		dash.toggle("sites")
+		return
+	elif a == "toggle_chain":
+		if chain_view.visible:
+			chain_view.close()
+		else:
+			chain_view.open("")
+		return
+	elif a == "toggle_plot_stats":
+		if current_plot != null and not map_mode:
+			dash.toggle("plot", current_plot.id)
+		return
+	elif a == "tool_select" and (chain_view.visible or dash.is_open()):
+		chain_view.close()
+		dash.close_window()
+		dash.rename.close()
+		return
 	if a == "toggle_map":
 		if world.is_region() and not _hud.console_open():
 			if map_mode and current_plot != null:
@@ -679,6 +730,8 @@ func _select(local: Vector2i) -> void:
 	match occ.get("kind", ""):
 		"machine", "dock", "converter", "rack":
 			selection = {"kind": occ["kind"], "id": occ["id"]}
+		"belt", "crossing", "track":
+			selection = {"kind": occ["kind"], "cell": local}
 		_:
 			if current_plot.sim.pipes.has(local):
 				selection = {"kind": "pipe", "cell": local}
@@ -734,6 +787,31 @@ func _scan_problems() -> void:
 
 ## Goes to the place of a notification: plot, floor, selection, camera.
 func jump_to(e: Dictionary) -> void:
+	if world.is_region() and (e.has("parcel") or e.has("truck") or e.has("city")):
+		enter_map()
+		map_truck = -1
+		_region_view.selected_truck = -1
+		var target := Vector2i(-1, -1)
+		if e.has("truck"):
+			map_truck = int(e["truck"])
+			_region_view.selected_truck = map_truck
+			var r := world.fleet.route_of_truck(map_truck)
+			if not r.is_empty() and not (r["path"] as Array).is_empty():
+				var n: Vector2i = r["path"][0]
+				target = n
+		elif e.has("parcel"):
+			target = e["parcel"]
+		else:
+			var cs: Array = world.region.city_site()
+			target = (cs[0] as Vector2i) + Vector2i(int(cs[1]) / 2, int(cs[1]) / 2)
+		if target.x >= 0:
+			if not e.has("truck"):
+				map_selection = target
+				_region_view.show_selection(target, _site_span(target))
+			var pm := world.region.parcel_cells * CELL
+			_rig.focus(Vector3((float(target.x) + 0.5) * pm, 0.0, (float(target.y) + 0.5) * pm), 260.0)
+		_map_hud.refresh()
+		return
 	var p := world.plot_by_id(int(e.get("plot_id", -1)))
 	if p == null:
 		return
@@ -743,6 +821,11 @@ func jump_to(e: Dictionary) -> void:
 	_hud.rebuild_plot_list()
 	set_floor(int(e.get("floor", 0)))
 	var c: Vector2i = e.get("cell", Vector2i.ZERO)
+	if c.x < 0:
+		selection = {}
+		_focus_plot(p)
+		_hud.refresh()
+		return
 	_select(c)
 	_rig.focus(Vector3((p.origin.x + c.x + 0.5) * CELL, floor_y(), (p.origin.y + c.y + 0.5) * CELL), 30.0)
 
@@ -904,6 +987,22 @@ func _apply_cmdline() -> void:
 			var steps := int(secs / 0.05)
 			for i in steps:
 				world.advance(0.05)
+		elif a.begins_with("--overlay="):
+			for layer: String in a.split("=")[1].split(","):
+				_map_hud.set_overlay(layer, true)
+		elif a.begins_with("--stats="):
+			dash.open_tab(a.split("=")[1])
+		elif a == "--plotstats":
+			dash.open("plot", current_plot.id)
+		elif a == "--sites":
+			dash.open("sites")
+		elif a.begins_with("--chain="):
+			chain_view.open(a.split("=")[1])
+		elif a.begins_with("--rename="):
+			var rp := a.split("=")[1].split(":", true, 1)
+			world.rename_site(rp[0], rp[1])
+		elif a.begins_with("--infotab="):
+			_hud.set_info_page(int(a.split("=")[1]))
 		elif a.begins_with("--select="):
 			var xy := a.split("=")[1].split(",")
 			_select(Vector2i(int(xy[0]), int(xy[1])))
@@ -948,6 +1047,8 @@ func _apply_cmdline() -> void:
 # --- Phase 1: region map ----------------------------------------------------
 
 func _over_ui(screen: Vector2) -> bool:
+	if dash.is_over_ui(screen) or chain_view.visible:
+		return true
 	return _hud.is_over_ui(screen) or (_map_hud != null and _map_hud.visible and _map_hud.is_over_ui(screen))
 
 
@@ -978,6 +1079,14 @@ func _setup_region_ui() -> void:
 	_region_view = RegionView.new()
 	add_child(_region_view)
 	_region_view.setup(world)
+	var keep: Dictionary = overlays.on.duplicate() if overlays else {}
+	if overlays:
+		overlays.queue_free()
+	overlays = MapOverlays.new()
+	_region_view.add_child(overlays)
+	overlays.setup(world, problems)
+	for k: String in keep:
+		overlays.set_layer(k, true)
 	if _map_hud == null:
 		_map_hud = MapHud.new()
 		add_child(_map_hud)
@@ -1002,6 +1111,9 @@ func _setup_region_ui() -> void:
 			set_map_tool("select")
 			_hud.toast("Ziel anklicken: Fabrik oder Stadt"))
 		_map_hud.route_to_chosen.connect(_finish_route)
+		dash.add_buttons(_map_hud.overview_box, 0)
+		_map_hud.overlay_toggled.connect(func(layer: String, on: bool) -> void: overlays.set_layer(layer, on))
+		_map_hud.rename_requested.connect(func(key: String) -> void: dash.rename.open(key, world.site_name(key)))
 		_map_hud.route_cancelled.connect(_cancel_route)
 		_map_hud.route_trucks_changed.connect(func(id: int, d: int) -> void:
 			var r := world.fleet.route_by_id(id)

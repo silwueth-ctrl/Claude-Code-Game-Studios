@@ -23,6 +23,8 @@ static func capture(world: WorldSim) -> Dictionary:
 		"plots": [],
 		"links": [],
 		"time": world.time,
+		"stats": world.stats.to_dict(["g:", "f", "mine:", "route:", "stadt:", "prod:"]),
+		"site_income": world.site_income.duplicate(),
 	}
 	if world.region != null:
 		var owned := []
@@ -33,7 +35,7 @@ static func capture(world: WorldSim) -> Dictionary:
 			sites.append([q.x, q.y, int(world.region.sites[q])])
 		var mines := []
 		for m: SimMine in world.region.mines.values():
-			mines.append([m.parcel.x, m.parcel.y, m.stock, m.produced])
+			mines.append([m.parcel.x, m.parcel.y, m.stock, m.produced, m.name])
 		var roads := []
 		for seg: Vector3i in world.region.roads:
 			roads.append([seg.x, seg.y, seg.z])
@@ -91,6 +93,8 @@ static func apply(world: WorldSim, data: Dictionary) -> String:
 				if m:
 					m.stock = float(q[2])
 					m.produced = float(q[3])
+					if q.size() > 4:
+						m.name = String(q[4])
 	world.set_money(float(data.get("money", 0.0)))
 	var first_err := ""
 	for e: Dictionary in data.get("plots", []):
@@ -120,6 +124,8 @@ static func apply(world: WorldSim, data: Dictionary) -> String:
 		world.fleet.from_list(data["region"].get("routes", []))
 		if world.city:
 			world.city.from_dict(data["region"].get("city", {}))
+	world.stats.from_dict(data.get("stats", {}))
+	world.site_income = data.get("site_income", {}).duplicate()
 	world.plots_changed.emit()
 	return first_err
 

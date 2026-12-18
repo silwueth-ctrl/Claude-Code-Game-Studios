@@ -9,6 +9,7 @@ var dir: int = 0          ## 0=+x, 1=+y, 2=-x, 3=-y (grid y = world z)
 var curved: bool = false  ## fed from the side -> slower (corner_speed_factor)
 var speed_factor := 1.0   ## lane of a belt crossing: slower (crossing_speed_factor)
 var items: Array[Dictionary] = []  ## front first
+var passed: RateMeter = null      ## pieces that left this belt (made on the first one)
 
 
 func _init(c: Vector2i, d: int) -> void:
@@ -39,3 +40,10 @@ static func piece(product: String) -> Dictionary:
 ## A pallet of [param n] pieces (or litres) of [param product].
 static func pallet(product: String, n: int) -> Dictionary:
 	return {"p": product, "n": n, "pal": true}
+
+
+## Counts one piece leaving this belt at sim time [param now].
+func note_pass(now: float) -> void:
+	if passed == null:
+		passed = RateMeter.new(60.0, now)
+	passed.add(now, 1.0)
