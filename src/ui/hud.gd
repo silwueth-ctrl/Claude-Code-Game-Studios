@@ -30,6 +30,7 @@ signal vertical_dir_chosen(cell: Vector2i, up: bool)
 signal sell_requested(product: String, count: int, floor_idx: int, rack_id: int)
 signal map_requested
 signal finance_toggled(on: bool)
+signal skills_requested
 
 var game: Node   ## Main; read-only access to world, current plot, selection, tool
 var _root: Control
@@ -99,6 +100,7 @@ var _factory_panels: Array[Control] = []   ## hidden on the region map
 var _add_btn: MenuButton
 var _map_btn: Button
 var _finance_btn: Button
+var _skills_btn: Button
 var _costs_lbl: Label
 var map_mode := false                     ## region map shown instead of a factory
 
@@ -274,6 +276,10 @@ func _build_top_bar() -> void:
 	_finance_btn.toggled.connect(func(on: bool) -> void: finance_toggled.emit(on))
 	_finance_btn.visible = false
 	h.add_child(_finance_btn)
+	_skills_btn = _button("Skills")
+	_skills_btn.tooltip_text = "Skilltree: Maschinen, Fahrzeuge und Stapler verbessern (O)"
+	_skills_btn.pressed.connect(func() -> void: skills_requested.emit())
+	h.add_child(_skills_btn)
 	_trader_btn = _button("Händler", true)
 	_trader_btn.tooltip_text = "Paletten aus dem Lager an einen Händler verkaufen (80 % vom festen Preis). Hilft, wenn das Lager voll ist."
 	_trader_btn.toggled.connect(func(on: bool) -> void:
@@ -687,7 +693,7 @@ const _HELP := [
 	[["KAMERA", ""], ["Rechts ziehen", "schwenken"], ["Mitte, Shift+Rechts", "drehen"], ["Mausrad", "zoomen"], ["W A S D", "verschieben"],
 	 ["Q / E", "drehen"], ["Bild auf / ab", "Stockwerk wechseln"], ["U", "Dach ein / aus"]],
 	[["SPIEL", ""], ["Leertaste", "Pause"], ["1 / 2 / 3", "Tempo 1x / 2x / 4x"], ["H", "diese Hilfe"], ["F1 oder ^", "Konsole"]],
-	[["ÜBERBLICK", ""], ["G", "Statistik (alle Reiter)"], ["I", "Statistik dieser Fabrik"], ["L", "Standorte"], ["J", "Produktionskette"], ["M / K", "Karte / Konto"]],
+	[["ÜBERBLICK", ""], ["G", "Statistik (alle Reiter)"], ["I", "Statistik dieser Fabrik"], ["L", "Standorte"], ["J", "Produktionskette"], ["M / K", "Karte / Konto"], ["O", "Skilltree"]],
 ]
 
 

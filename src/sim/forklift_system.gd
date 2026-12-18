@@ -138,7 +138,7 @@ func step(dt: float, now: float) -> void:
 				_drive(f, dt)
 				if not f.moving and f.path.is_empty():
 					f.state = SimForklift.State.PICKING if f.state == SimForklift.State.TO_PICK else SimForklift.State.DROPPING
-					f.timer = _handle
+					f.timer = _handle * sim.reg.skills.mult("v:stapler", "load")
 			SimForklift.State.PICKING:
 				f.timer -= dt
 				if f.timer <= 0.0:
@@ -525,7 +525,7 @@ func _redirect(f: SimForklift) -> void:
 
 func _drive(f: SimForklift, dt: float) -> void:
 	if f.moving:
-		f.progress += _speed * dt
+		f.progress += _speed * sim.reg.skills.mult("v:stapler", "speed") * dt
 		if f.progress >= 1.0:
 			f.cell = f.next
 			f.moving = false
