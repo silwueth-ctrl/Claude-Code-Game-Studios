@@ -1632,7 +1632,10 @@ func _refresh_info_status() -> void:
 		for fl: FactorySim in plot.floors:
 			pw += fl.power_kw()
 		if pw.x > 0.0:
-			t += "\n[b]Strom[/b]  %.0f kW jetzt / %.0f kW wenn alle arbeiten\n[color={DIM}]%s[/color]\n" % [pw.y, pw.x, "Vorerst automatisch angeschlossen (Stromnetz kommt später)." if game.world.is_region() else "Testareal: automatisch angeschlossen."]
+			if game.world.is_region():
+				t += "\n[b]Strom[/b]  %.0f kW jetzt / %.0f kW wenn alle arbeiten\n%s\n" % [pw.y, pw.x, MapHud.power_text(game.world, plot)]
+			else:
+				t += "\n[b]Strom[/b]  %.0f kW jetzt / %.0f kW wenn alle arbeiten\n[color={DIM}]Testareal: automatisch angeschlossen.[/color]\n" % [pw.y, pw.x]
 		t += _warehouse_text(plot, now)
 		if plot.sim.office:
 			t += "\n[color={DIM}]Büro-Stockwerk: nur Einrichtung, keine Produktion. Deko-Teile lassen sich verschieben (abreissen und neu setzen).[/color]"

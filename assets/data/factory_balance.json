@@ -80,7 +80,7 @@
   "trader": {
     "sell_factor": 0.8,
     "raw_price": 4.0,
-    "raw_price_liquid_l": 0.05,
+    "raw_price_liquid_l": 0.2,
     "per_craft_second": 1.0,
     "markup": 1.2
   },

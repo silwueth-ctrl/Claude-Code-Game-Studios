@@ -24,7 +24,7 @@ func test_region_loads_from_data() -> void:
 	check(w.is_region(), "Region aktiv")
 	check(w.region.size == Vector2i(20, 14), "Karte 20×14 Parzellen (ist %s)" % w.region.size)
 	check(w.region.city_parcels.size() == 9, "Stadt 3×3 Parzellen")
-	check_near(w.money, 250000.0, 0.1, "Startgeld der Region")
+	check_near(w.money, float(w.reg.region["start_money"]), 0.1, "Startgeld der Region")
 	check(w.plots.is_empty(), "Region startet ohne Fabrik")
 
 
@@ -44,10 +44,10 @@ func test_buy_and_sell_parcel_moves_money() -> void:
 	var p := _free_parcel(w)
 	var price := w.region.price(p)
 	check(w.buy_parcel(p).is_empty(), "Parzelle kaufen")
-	check_near(w.money, 250000.0 - price, 0.1, "Kaufpreis abgezogen")
+	check_near(w.money, float(w.reg.region["start_money"]) - price, 0.1, "Kaufpreis abgezogen")
 	check(not w.buy_parcel(p).is_empty(), "nicht zweimal kaufen")
 	check(w.sell_parcel(p).is_empty(), "leere Parzelle verkaufen")
-	check_near(w.money, 250000.0, 0.1, "voller Preis zurück")
+	check_near(w.money, float(w.reg.region["start_money"]), 0.1, "voller Preis zurück")
 	check_near(float(w.economy.totals.get("land", 0.0)), 0.0, 0.1, "Landkauf und Verkauf heben sich auf")
 
 
@@ -88,7 +88,7 @@ func test_running_costs_only_while_live() -> void:
 	check_near(w.money, before, 0.01, "im Edit-Modus keine laufenden Kosten")
 	plot.edit_mode = false
 	var rc := w.running_costs()
-	check_near(float(rc["lohn"]), 2 * 4.0, 0.01, "Hochofen 2×2 = 2 Arbeiter × 4 $/min")
+	check_near(float(rc["lohn"]), 2 * float(w.economy.cfg["wage_per_worker_min"]), 0.01, "Hochofen 2×2 = 2 Arbeiter × Lohn")
 	check_near(float(rc["unterhalt"]), 25.0 + 2500.0 * 0.002, 0.01, "Unterhalt Halle + 0.2 % des Hochofens")
 	for i in 1200:   # 60 s live
 		w.advance(0.05)

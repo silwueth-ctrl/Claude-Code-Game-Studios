@@ -23,6 +23,8 @@ var city_center := Vector2.ZERO      ## in parcels
 var deposits: Dictionary = {}        ## Vector2i parcel -> {"product", "rate_per_min"}
 var mines: Dictionary = {}           ## Vector2i parcel -> SimMine
 var roads: Dictionary = {}           ## Vector3i segment -> true
+var power_lines: Dictionary = {}     ## Vector3i segment -> true (own network, may share a border with a road)
+var plants: Dictionary = {}          ## Vector2i parcel -> {"type", "name"} (power plants)
 
 
 func _init(config: Dictionary) -> void:
@@ -127,7 +129,7 @@ func buy_error(p: Vector2i) -> String:
 func sell_error(p: Vector2i) -> String:
 	if not owned.has(p):
 		return "Gehört dir nicht"
-	if sites.has(p) or mines.has(p):
+	if sites.has(p) or mines.has(p) or plants.has(p):
 		return "Erst abreissen, was darauf steht"
 	return ""
 
@@ -149,7 +151,7 @@ func site_error(p: Vector2i, span: int) -> String:
 			return "Ausserhalb der Karte"
 		if not owned.has(q):
 			return "Erst das Land kaufen" if span == 1 else "Braucht %d×%d eigene Parzellen" % [span, span]
-		if sites.has(q) or mines.has(q):
+		if sites.has(q) or mines.has(q) or plants.has(q):
 			return "Hier steht schon etwas"
 	return ""
 
@@ -160,9 +162,42 @@ func mine_error(p: Vector2i) -> String:
 		return "Hier gibt es kein Vorkommen"
 	if not owned.has(p):
 		return "Erst das Land kaufen"
-	if sites.has(p) or mines.has(p):
+	if sites.has(p) or mines.has(p) or plants.has(p):
 		return "Hier steht schon etwas"
 	return ""
+
+
+## Why a power plant cannot go on parcel [param p], or "".
+func plant_error(p: Vector2i) -> String:
+	if not in_bounds(p):
+		return "Ausserhalb der Karte"
+	if not owned.has(p):
+		return "Erst das Land kaufen"
+	if sites.has(p) or mines.has(p) or plants.has(p):
+		return "Hier steht schon etwas"
+	return ""
+
+
+## Why a power line cannot go on segment [param seg], or "".
+func power_line_error(seg: Vector3i) -> String:
+	var nodes := segment_nodes(seg)
+	if seg.z < 0 or not node_in_bounds(nodes[0]) or not node_in_bounds(nodes[1]):
+		return "Ausserhalb der Karte"
+	if power_lines.has(seg):
+		return "Hier ist schon eine Stromleitung"
+	return ""
+
+
+## Corner nodes at the border of the site (span parcels at p) that touch a
+## power line. Empty when no line touches the site.
+func site_power_nodes(p: Vector2i, span: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for seg in site_edges(p, span):
+		if power_lines.has(seg):
+			for n in segment_nodes(seg):
+				if not out.has(n):
+					out.append(n)
+	return out
 
 
 # --- Roads -------------------------------------------------------------------

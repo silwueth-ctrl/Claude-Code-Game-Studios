@@ -33,7 +33,9 @@ extends Node3D
 ##   --road=<x1,y1,x2,y2>  region: build a straight road between two parcel corners
 ##   --route=<a>><b>   region: truck route; a = mine:x,y or dock:px,py,cx,cy (factory parcel, dock cell), b = dock:... or city
 ##   --trucks=<n>      region: the last route gets n trucks
-##   --overlay=<a,b> region: switch on map overlays (fluss, probleme, besitz, finanzen, produktion, nachfrage)
+##   --power=ax,ay,bx,by region: power line between two corners · --plant=x,y[,type] power plant
+##   --print       print account and bookings (headless balance checks)
+##   --overlay=<a,b> region: switch on map overlays (fluss, probleme, besitz, finanzen, produktion, nachfrage, strom)
 ##   --stats=<Reiter> open the statistics menu on a tab (Übersicht, Produktion …)
 ##   --plotstats   open the statistics of the current factory
 ##   --sites       open the site list
@@ -87,7 +89,7 @@ var _sun: DirectionalLight3D
 var _scan_t := 0.0
 var _delivered_seen: Dictionary = {}   ## "plot|product" already delivered once
 var map_mode := false                  ## region: the map is shown, not a factory
-var map_tool := "select"               ## "select", "buy", "factory:<size>", "bp:<name>", "mine", "road", "road_remove"
+var map_tool := "select"               ## "select", "buy", "factory:<size>", "bp:<name>", "mine", "road", "road_remove", "power", "power_remove", "plant:<type>"
 var map_selection := Vector2i(-1, -1)  ## chosen parcel on the map
 var _region_view: RegionView
 var _map_hud: MapHud
@@ -620,11 +622,11 @@ func _on_primary_pressed(screen: Vector2) -> void:
 
 func _on_primary_dragged(screen: Vector2) -> void:
 	if map_mode:
-		if map_tool == "road" and _road_start.x >= 0:
+		if map_tool in ["road", "power"] and _road_start.x >= 0:
 			var n: Variant = _node_at(screen)
 			if n != null:
 				var b := _straight(_road_start, n)
-				_region_view.show_road_preview(_road_start, b, _road_ok(_road_start, b))
+				_region_view.show_road_preview(_road_start, b, _road_ok(_road_start, b, map_tool == "power"), map_tool == "power")
 			return
 		if map_tool == "buy" and not _over_ui(screen):
 			var mp: Variant = _parcel_at(screen)
@@ -922,6 +924,12 @@ func _apply_cmdline() -> void:
 			var r: Array = world.build_road(Vector2i(int(b[0]), int(b[1])), Vector2i(int(b[2]), int(b[3])))
 			if not String(r[1]).is_empty():
 				push_warning(String(r[1]))
+		elif a.begins_with("--power="):
+			var pw := a.split("=")[1].split(",")
+			world.build_power_line(Vector2i(int(pw[0]), int(pw[1])), Vector2i(int(pw[2]), int(pw[3])))
+		elif a.begins_with("--plant="):
+			var pp := a.split("=")[1].split(",")
+			world.build_plant(Vector2i(int(pp[0]), int(pp[1])), pp[2] if pp.size() > 2 else "windpark")
 		elif a.begins_with("--route="):
 			# --route=mine:x,y>dock:x,y,dockcellx,dockcelly  or  >city ; optional :n trucks via --trucks
 			var spec := a.split("=")[1]
@@ -987,6 +995,10 @@ func _apply_cmdline() -> void:
 			var steps := int(secs / 0.05)
 			for i in steps:
 				world.advance(0.05)
+		elif a == "--print":
+			print("BILANZ t=%.0f s Konto=%.0f Vermoegen=%.0f" % [world.time, world.money, world.net_worth()])
+			for c: String in world.economy.totals:
+				print("  %-14s gesamt %9.0f  zuletzt %8.1f/min" % [c, float(world.economy.totals[c]), world.economy.per_minute(c, world.time)])
 		elif a.begins_with("--overlay="):
 			for layer: String in a.split("=")[1].split(","):
 				_map_hud.set_overlay(layer, true)
@@ -1105,6 +1117,8 @@ func _setup_region_ui() -> void:
 			_feedback(e, "Fabrik abgerissen, Hallenpreis zurück", "abreissen"))
 		_map_hud.mine_remove_requested.connect(func(q: Vector2i) -> void:
 			_feedback(world.remove_mine(q), "Förderanlage abgerissen, Preis zurück", "abreissen"))
+		_map_hud.plant_remove_requested.connect(func(q: Vector2i) -> void:
+			_feedback(world.remove_plant(q), "Kraftwerk abgerissen, Preis zurück", "abreissen"))
 		_map_hud.route_from_chosen.connect(func(ep: Dictionary) -> void:
 			route_from = ep
 			route_pick_plot = -1
@@ -1236,6 +1250,8 @@ func _tool_error(p: Vector2i) -> String:
 			return ""
 		"mine":
 			return world.region.mine_error(p)
+	if map_tool.begins_with("plant:"):
+		return world.region.plant_error(p)
 	var size_id := map_tool.substr(8) if map_tool.begins_with("factory:") else String(world.blueprints.get_layout(map_tool.substr(3)).get("size_id", ""))
 	return world.factory_error(p, size_id)
 
@@ -1251,13 +1267,15 @@ func _node_at(screen: Vector2) -> Variant:
 	return n if world.region.node_in_bounds(n) else null
 
 
-## Road segment nearest to the mouse (z = -1 if none).
-func _segment_at(screen: Vector2) -> Vector3i:
+## Road (or, with [param power], power line) segment nearest to the mouse (z = -1 if none).
+func _segment_at(screen: Vector2, power: bool = false) -> Vector3i:
 	var gp: Variant = _rig.ground_point(screen, 0.0)
 	if gp == null:
 		return Vector3i(0, 0, -1)
 	var pm := world.region.parcel_cells * CELL
 	var v: Vector3 = gp
+	if power:
+		v -= Vector3(RegionView.LINE_OFFSET, 0, RegionView.LINE_OFFSET)
 	var fx := v.x / pm
 	var fy := v.z / pm
 	var h := Vector3i(floori(fx), roundi(fy), RegionMap.EDGE_H)
@@ -1270,25 +1288,27 @@ static func _straight(a: Vector2i, b: Vector2i) -> Vector2i:
 	return Vector2i(b.x, a.y) if absi(b.x - a.x) >= absi(b.y - a.y) else Vector2i(a.x, b.y)
 
 
-func _road_ok(a: Vector2i, b: Vector2i) -> bool:
+func _road_ok(a: Vector2i, b: Vector2i, power: bool = false) -> bool:
 	if a == b:
 		return false
 	var step := Vector2i(signi(b.x - a.x), signi(b.y - a.y))
 	var n := a
 	var cost := 0.0
+	var built: Dictionary = world.region.power_lines if power else world.region.roads
 	while n != b:
 		var seg := RegionMap.segment_between(n, n + step)
 		n += step
-		if world.region.roads.has(seg):
+		if built.has(seg):
 			continue
-		if not world.region.road_error(seg).is_empty():
+		var err := world.region.power_line_error(seg) if power else world.region.road_error(seg)
+		if not err.is_empty():
 			return false
-		cost += world.road_cost()
+		cost += world.grid.line_cost() if power else world.road_cost()
 	return world.freebuild or world.infinite_money or world.money >= cost
 
 
 func _map_release(screen: Vector2) -> void:
-	if map_tool != "road" or _road_start.x < 0:
+	if map_tool not in ["road", "power"] or _road_start.x < 0:
 		return
 	var n: Variant = _node_at(screen)
 	var a := _road_start
@@ -1299,6 +1319,14 @@ func _map_release(screen: Vector2) -> void:
 	var b := _straight(a, n)
 	if a == b:
 		return
+	if map_tool == "power":
+		var rp: Array = world.build_power_line(a, b)
+		var bp := int(rp[0])
+		if bp > 0:
+			_feedback(String(rp[1]), "Stromleitung gebaut: %d %s · %s" % [bp, "Abschnitt" if bp == 1 else "Abschnitte", WorldSim.format_money(bp * world.grid.line_cost())], "band_legen")
+		else:
+			_feedback(String(rp[1]) if not String(rp[1]).is_empty() else "Hier ist schon eine Stromleitung", "", "")
+		return
 	var r: Array = world.build_road(a, b)
 	var built := int(r[0])
 	if built > 0:
@@ -1308,7 +1336,7 @@ func _map_release(screen: Vector2) -> void:
 
 
 func _show_map_hover(p: Vector2i) -> void:
-	if map_tool in ["road", "road_remove"]:
+	if map_tool in ["road", "road_remove", "power", "power_remove"]:
 		_region_view.hide_hover()
 		return
 	if not world.region.in_bounds(p):
@@ -1339,11 +1367,16 @@ func _map_hover(screen: Vector2) -> void:
 
 
 func _map_click(screen: Vector2) -> void:
-	if map_tool == "road":
+	if map_tool in ["road", "power"]:
 		var n: Variant = _node_at(screen)
 		if n != null:
 			_road_start = n
-			_region_view.show_road_preview(n, n, false)
+			_region_view.show_road_preview(n, n, false, map_tool == "power")
+		return
+	if map_tool == "power_remove":
+		var ps := _segment_at(screen, true)
+		if ps.z >= 0:
+			_feedback(world.remove_power_line(ps), "Stromleitung abgerissen", "abreissen")
 		return
 	if map_tool == "road_remove":
 		var seg := _segment_at(screen)
@@ -1372,7 +1405,7 @@ func _map_click(screen: Vector2) -> void:
 			elif p in world.region.city_parcels:
 				_finish_route({"kind": "city"})
 				return
-	if map_tool == "select" or (map_tool == "mine" and world.region.mines.has(p)):
+	if map_tool == "select" or (map_tool == "mine" and world.region.mines.has(p)) or (map_tool.begins_with("plant:") and world.region.plants.has(p)):
 		map_selection = world.region.site_parcel(int(world.region.sites[p])) if world.region.sites.has(p) else p
 		_region_view.show_selection(map_selection, _site_span(p))
 		_map_hud.refresh()
@@ -1400,6 +1433,13 @@ func _map_apply_tool(p: Vector2i, quiet: bool, tool: String = "") -> void:
 			map_selection = p
 			_region_view.show_selection(p)
 			_feedback("", "Förderanlage gebaut: %s" % _reg.display_name(world.region.mines[p].product), "bauen")
+			return
+	elif t.begins_with("plant:"):
+		err = world.build_plant(p, t.substr(6))
+		if err.is_empty():
+			map_selection = p
+			_region_view.show_selection(p)
+			_feedback("", "%s gebaut. Mit einer Stromleitung anschliessen." % String(world.region.plants[p]["name"]), "bauen")
 			return
 	elif t.begins_with("factory:") or t.begins_with("bp:"):
 		var errs: Array[String] = []

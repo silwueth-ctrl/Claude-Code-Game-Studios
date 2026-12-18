@@ -2,8 +2,11 @@ class_name MapOverlays
 extends Node3D
 ## Switchable map overlays (concept "Umschaltbare Karten-Overlays"), each on
 ## its own and combinable: Ressourcenfluss, Probleme, Landbesitz, Finanzen,
-## Produktion, Nachfrage. They only show data, never suggestions. Rebuilt
-## about once a second while any is on.
+## Produktion, Nachfrage, Strom. They only show data, never suggestions.
+## Rebuilt about once a second while any is on. Labels of different layers
+## sit at the same height but are pushed apart on screen (LABEL_SLOT), so
+## two layers on the same site don't cover each other or the site's own
+## name label in the middle.
 
 const LAYERS := {
 	"fluss": "Ressourcenfluss",
@@ -12,8 +15,19 @@ const LAYERS := {
 	"finanzen": "Finanzen",
 	"produktion": "Produktion",
 	"nachfrage": "Nachfrage",
+	"strom": "Strom",
 }
-const Y := {"besitz": 0.10, "nachfrage": 0.12, "finanzen": 0.14, "produktion": 0.16, "probleme": 0.30, "fluss": 0.6}
+const Y := {"besitz": 0.10, "nachfrage": 0.12, "finanzen": 0.14, "produktion": 0.16, "strom": 0.18, "probleme": 0.30, "fluss": 1.2}
+## Screen slot of each layer's labels around the site: [vertical alignment, pixel offset].
+## Bottom-aligned labels grow upwards from the anchor, top-aligned downwards.
+const LABEL_SLOT := {
+	"finanzen": [VERTICAL_ALIGNMENT_BOTTOM, Vector2(0, 28)],
+	"probleme": [VERTICAL_ALIGNMENT_BOTTOM, Vector2(0, 74)],
+	"produktion": [VERTICAL_ALIGNMENT_TOP, Vector2(0, -28)],
+	"strom": [VERTICAL_ALIGNMENT_TOP, Vector2(0, -80)],
+	"nachfrage": [VERTICAL_ALIGNMENT_TOP, Vector2(0, -28)],
+}
+const LABEL_H := 24.0
 
 var world: WorldSim
 var problems: Problems
@@ -81,6 +95,8 @@ func _build(layer: String) -> void:
 			_probleme(n)
 		"fluss":
 			_fluss(n)
+		"strom":
+			_strom(n)
 
 
 ## Coloured parcel tiles: [[parcel, span, Color]].
@@ -119,9 +135,13 @@ func _tiles(n: Node3D, tiles: Array, y: float) -> void:
 	n.add_child(mi)
 
 
-func _label(n: Node3D, p: Vector2i, span: int, text: String, col: Color, height: float = 30.0) -> void:
+## Label of [param layer] over the site at [param p] (screen slot from LABEL_SLOT).
+func _label(n: Node3D, p: Vector2i, span: int, text: String, col: Color, layer: String) -> void:
 	var pm := _pm()
 	var l := Label3D.new()
+	var slot: Array = LABEL_SLOT.get(layer, [VERTICAL_ALIGNMENT_CENTER, Vector2.ZERO])
+	l.vertical_alignment = slot[0]
+	l.offset = slot[1]
 	l.text = text
 	l.font_size = 40
 	l.pixel_size = 0.0007
@@ -129,7 +149,7 @@ func _label(n: Node3D, p: Vector2i, span: int, text: String, col: Color, height:
 	l.outline_size = 10
 	l.modulate = col
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.position = Vector3((p.x + span * 0.5) * pm, height, (p.y + span * 0.5) * pm)
+	l.position = Vector3((p.x + span * 0.5) * pm, LABEL_H, (p.y + span * 0.5) * pm)
 	n.add_child(l)
 
 
@@ -179,12 +199,12 @@ func _finanzen(n: Node3D) -> void:
 		var net := float(nets[s["key"]])
 		var col := UiTheme.OK if net >= 0.0 else UiTheme.BAD
 		tiles.append([s["parcel"], s["span"], Color(col, 0.2 + 0.5 * absf(net) / scale)])
-		_label(n, s["parcel"], s["span"], "%s%s/min" % ["+" if net >= 0.0 else "", WorldSim.format_money(net)], col, 18.0)
+		_label(n, s["parcel"], s["span"], "%s%s/min" % ["+" if net >= 0.0 else "", WorldSim.format_money(net)], col, "finanzen")
 	if world.city:
 		var cs: Array = world.region.city_site()
 		var inc := world.economy.per_minute("stadt", world.time)
 		tiles.append([cs[0], cs[1], Color(UiTheme.OK, 0.25)])
-		_label(n, cs[0], cs[1], "Verkauf Stadt +%s/min" % WorldSim.format_money(inc), UiTheme.OK, 60.0)
+		_label(n, cs[0], cs[1], "Verkauf Stadt +%s/min" % WorldSim.format_money(inc), UiTheme.OK, "finanzen")
 	_tiles(n, tiles, Y["finanzen"])
 
 
@@ -207,7 +227,7 @@ func _produktion(n: Node3D) -> void:
 			amount = m.meter.per_minute(world.time)
 			text = "%s %.0f/min" % [world.reg.display_name(m.product), amount]
 		tiles.append([s["parcel"], s["span"], Color(UiTheme.ACCENT_HOVER, 0.25 + (0.4 if amount > 0.0 else 0.0))])
-		_label(n, s["parcel"], s["span"], text, UiTheme.TEAL if amount > 0.0 else UiTheme.TEXT_DIM, 22.0)
+		_label(n, s["parcel"], s["span"], text, UiTheme.TEAL if amount > 0.0 else UiTheme.TEXT_DIM, "produktion")
 	_tiles(n, tiles, Y["produktion"])
 
 
@@ -239,7 +259,7 @@ func _nachfrage(n: Node3D) -> void:
 		if float(t[1]) > 0.0:
 			lines.append("%s %s" % [world.reg.display_name(t[0]), WorldSim.format_money(float(t[1]))])
 	var cs: Array = world.region.city_site()
-	_label(n, cs[0], cs[1], "\n".join(lines), UiTheme.WAIT, 80.0)
+	_label(n, cs[0], cs[1], "\n".join(lines), UiTheme.WAIT, "nachfrage")
 
 
 func _probleme(n: Node3D) -> void:
@@ -259,7 +279,7 @@ func _probleme(n: Node3D) -> void:
 		seen[p] = true
 		var col := UiTheme.BAD if int(e["sev"]) >= 3 else UiTheme.WAIT
 		tiles.append([p, span, Color(col, 0.45)])
-		_label(n, p, span, "! " + String(e["text"]).get_slice(" · ", 1 if String(e["text"]).contains(" · ") else 0), col, 40.0)
+		_label(n, p, span, "! " + String(e["text"]).get_slice(" · ", 1 if String(e["text"]).contains(" · ") else 0), col, "probleme")
 	_tiles(n, tiles, Y["probleme"])
 
 
@@ -268,47 +288,132 @@ func _fluss(n: Node3D) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var any := false
+	var seg_count := {}     ## segment -> routes already drawn on it (side by side)
+	var label_at := {}      ## label node -> labels already there (stacked)
 	for r: Dictionary in world.fleet.routes:
 		var path: Array = r["path"]
 		if path.size() < 2:
 			continue
 		var rate := world.stats.latest("route:%d:transport" % int(r["id"]))
-		var w := 3.0 + clampf(rate, 0.0, 3.0) * 4.0
-		var col := UiTheme.TEAL if rate > 0.05 else UiTheme.GREY
-		st.set_color(Color(col, 0.85))
+		var w := 2.5 + clampf(rate, 0.0, 3.0) * 2.5
+		var col := Color(UiTheme.TEAL.lightened(0.25), 0.95) if rate > 0.05 else Color(UiTheme.GREY, 0.8)
 		for i in path.size() - 1:
 			var a: Vector2i = path[i]
 			var b: Vector2i = path[i + 1]
-			var pa := Vector2(a) * pm
-			var pb := Vector2(b) * pm
-			var lo := Vector2(minf(pa.x, pb.x), minf(pa.y, pb.y)) - Vector2(w, w) * 0.5
-			var hi := Vector2(maxf(pa.x, pb.x), maxf(pa.y, pb.y)) + Vector2(w, w) * 0.5
-			st.set_normal(Vector3.UP)
-			for v: Vector3 in [Vector3(lo.x, 0, lo.y), Vector3(hi.x, 0, lo.y), Vector3(hi.x, 0, hi.y), Vector3(lo.x, 0, lo.y), Vector3(hi.x, 0, hi.y), Vector3(lo.x, 0, hi.y)]:
-				st.add_vertex(v)
+			var seg := RegionMap.segment_between(a, b)
+			var k := int(seg_count.get(seg, 0))
+			seg_count[seg] = k + 1
+			var dir := Vector2(b - a).normalized()
+			var side := Vector2(-dir.y, dir.x) * (4.0 + k * 6.0)   # right of travel, next route further out
+			var pa := Vector2(a) * pm + side
+			var pb := Vector2(b) * pm + side
+			_ribbon(st, pa, pb, w, col)
+			# Chevrons every 24 m point the way the goods go.
+			var l := pa.distance_to(pb)
+			var d := 12.0
+			while d < l - 6.0:
+				_chevron(st, pa + dir * d, dir, w * 0.5 + 2.2, Color(col.lightened(0.5), 1.0))
+				d += 24.0
 			any = true
-		var mid: Vector2i = path[path.size() / 2]
+		# Label in the middle of the middle segment (corners are where sites sit).
+		var i0 := (path.size() - 1) / 2
+		var a0: Vector2i = path[i0]
+		var b0: Vector2i = path[i0 + 1]
+		var key := RegionMap.segment_between(a0, b0)
+		var stack := int(label_at.get(key, 0))
+		label_at[key] = stack + 1
+		var mid := (Vector2(a0) + Vector2(b0)) * 0.5
 		var prod := world.fleet.route_product(r)
-		var l := Label3D.new()
-		l.text = "%s %.1f Pal./min" % [world.reg.display_name(prod) if not prod.is_empty() else "leer", rate]
-		l.font_size = 34
-		l.pixel_size = 0.0007
-		l.fixed_size = true
-		l.outline_size = 9
-		l.modulate = col
-		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		l.position = Vector3(mid.x * pm, 12.0, mid.y * pm)
-		n.add_child(l)
-	if not any:
-		return
+		var lbl := Label3D.new()
+		lbl.text = "%s %.1f Pal./min" % [world.reg.display_name(prod) if not prod.is_empty() else "leer", rate]
+		lbl.font_size = 34
+		lbl.pixel_size = 0.0007
+		lbl.fixed_size = true
+		lbl.outline_size = 9
+		lbl.modulate = col
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		lbl.offset = Vector2(0, 4 + stack * 40)
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.position = Vector3(mid.x * pm, 10.0, mid.y * pm)
+		n.add_child(lbl)
+	if any:
+		n.add_child(_mesh(st.commit(), Y["fluss"]))
+
+
+## Flat strip from [param a] to [param b] (map metres, x/z) of width [param w].
+static func _ribbon(st: SurfaceTool, a: Vector2, b: Vector2, w: float, col: Color) -> void:
+	var dir := (b - a).normalized()
+	var o := Vector2(-dir.y, dir.x) * w * 0.5
+	var q := [a + o, b + o, b - o, a - o]
+	st.set_color(col)
+	st.set_normal(Vector3.UP)
+	for i: int in [0, 2, 1, 0, 3, 2]:
+		var v: Vector2 = q[i]
+		st.add_vertex(Vector3(v.x, 0, v.y))
+
+
+## Arrow head at [param at] pointing along [param dir].
+static func _chevron(st: SurfaceTool, at: Vector2, dir: Vector2, half: float, col: Color) -> void:
+	var o := Vector2(-dir.y, dir.x)
+	var tip := at + dir * half * 0.9
+	var back := at - dir * half * 0.5
+	st.set_color(col)
+	st.set_normal(Vector3.UP)
+	for tri: Array in [[tip, back - o * half, at - dir * half * 0.05], [tip, at - dir * half * 0.05, back + o * half]]:
+		for v: Vector2 in tri:
+			st.add_vertex(Vector3(v.x, 0.05, v.y))
+
+
+## Unshaded vertex-coloured mesh at overlay height [param y].
+func _mesh(mesh: Mesh, y: float) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
+	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.vertex_color_use_as_albedo = true
 	m.vertex_color_is_srgb = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mi.material_override = m
-	mi.position.y = RegionView.GROUND_Y + Y["fluss"]
-	n.add_child(mi)
+	mi.position.y = RegionView.GROUND_Y + y
+	return mi
+
+
+## Power: factories by how much power they get, plants, lines and the feed point.
+func _strom(n: Node3D) -> void:
+	var grid := world.grid
+	if grid == null:
+		return
+	var tiles: Array = []
+	for pl: FactoryPlot in world.plots:
+		var p := world.region.site_parcel(pl.id)
+		if p.x < 0:
+			continue
+		var span := world.economy.hall_span(pl.size_id)
+		var kw := world.plot_power_kw(pl)
+		var f := grid.factor_of(pl.id)
+		var col := UiTheme.OK
+		var text := "%d kW · voll" % roundi(kw.y)
+		if grid.net_of_plot(pl.id) < 0:
+			col = UiTheme.BAD
+			text = "kein Strom"
+		elif f < 0.999:
+			col = UiTheme.WAIT
+			text = "%d kW · %d %%" % [roundi(kw.y), roundi(f * 100.0)]
+		tiles.append([p, span, Color(col, 0.45)])
+		_label(n, p, span, text, col, "strom")
+	for q: Vector2i in world.region.plants:
+		tiles.append([q, 1, Color(UiTheme.OK, 0.3)])
+		_label(n, q, 1, "+%d kW" % int(grid.plant_def(String(world.region.plants[q]["type"])).get("kw", 0)), UiTheme.OK, "strom")
+	_tiles(n, tiles, Y["strom"])
+	if world.region.power_lines.is_empty():
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var off := Vector2(RegionView.LINE_OFFSET, RegionView.LINE_OFFSET)
+	var pm := _pm()
+	for seg: Vector3i in world.region.power_lines:
+		var ns := RegionMap.segment_nodes(seg)
+		_ribbon(st, Vector2(ns[0]) * pm + off, Vector2(ns[1]) * pm + off, 3.0, Color(UiTheme.WAIT, 0.9))
+	n.add_child(_mesh(st.commit(), 0.9))

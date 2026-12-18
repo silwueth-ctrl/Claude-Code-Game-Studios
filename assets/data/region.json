@@ -3,7 +3,7 @@
   "_doc": "Phase 1: eine kleine Karten-Region (Ebene 2). map: eine Zeile pro Parzellen-Reihe, ein Zeichen pro Parzelle (terrain-Schlüssel). parcel_cells: Kantenlänge einer Parzelle in Fabrik-Zellen (2x2 m); eine mittlere Fabrik (20x20) passt auf eine Parzelle, eine grosse (30x30) braucht 2x2 Parzellen (factory.<grösse>.parcels). land: Preis einer Parzelle = base_price × price_factor des Geländes × (1 + city_bonus × Nähe zur Stadt), Nähe = 1 - Abstand/city_radius_parcels (nicht unter 0). Verkauf einer leeren Parzelle gibt sell_back_factor zurück. factory: Hallenpreis und Unterhalt pro Minute je Grösse. economy: Lohn pro Arbeiter und Minute; Arbeiter einer Maschine = ihr Feld workers, sonst Zellen × workers_per_cell (mindestens workers_min); Unterhalt jeder Maschine, jedes Docks usw. = Kaufpreis × upkeep_rate_per_min pro Minute; Schulden kosten debt_interest_per_min vom Minus pro Minute. Laufende Kosten zählen nur, solange eine Fabrik im Live-Modus läuft. Alles Platzhalter zum Nachstellen. deposits: Rohstoffvorkommen (unendlich, feste Förderrate in Stück bzw. Litern pro Minute); die Parzelle kostet land.deposit_bonus mehr. mine: Förderanlage auf einem Vorkommen (Preis, Unterhalt, Arbeiter, Lager in Paletten bis sie stoppt). road: Strassen laufen auf den Parzellengrenzen (ein Abschnitt = eine Parzellenkante), Preis und Unterhalt pro Abschnitt; nicht an See oder Berg. Eine Fabrik oder Förderanlage ist angeschlossen, wenn eine ihrer Kanten eine Strasse hat. truck: Lkw für Routen von Hand (Preis, Ladung in Paletten, Tempo, Lade-/Entladezeit, Abfahrt spätestens nach max_wait_s mit Teilladung, Fahrer, Unterhalt; dock_buffer_items: so viele Stück/Paletten nimmt ein Dock auf Vorrat an). city: die Stadt mit Grundbedarf: needs = Stück (Flüssigkeit: Liter) pro Minute je 1000 Einwohner; offener Bedarf sammelt sich bis stock_minutes Minuten Bedarf; eine Lieferung bis zum offenen Bedarf wird zum festen Preis verkauft (price_factor × Preis aus den Rezepten), der Rest bleibt auf dem Lkw.",
   "name": "Talregion",
   "parcel_cells": 24,
-  "start_money": 250000,
+  "start_money": 300000,
   "terrain": {
     ".": {
       "id": "wiese",
@@ -82,7 +82,7 @@
     }
   },
   "economy": {
-    "wage_per_worker_min": 4,
+    "wage_per_worker_min": 6,
     "workers_per_cell": 0.5,
     "workers_min": 1,
     "upkeep_rate_per_min": 0.002,
@@ -106,11 +106,11 @@
     { "product": "holz", "parcel": [15, 6], "rate_per_min": 45 },
     { "product": "getreide", "parcel": [12, 9], "rate_per_min": 60 },
     { "product": "getreide", "parcel": [3, 13], "rate_per_min": 60 },
-    { "product": "milch", "parcel": [6, 13], "rate_per_min": 600 }
+    { "product": "milch", "parcel": [6, 13], "rate_per_min": 1200 }
   ],
   "mine": {
     "name": "Förderanlage",
-    "cost": 15000,
+    "cost": 10000,
     "upkeep_per_min": 15,
     "workers": 6,
     "stock_pallets": 12
@@ -119,6 +119,18 @@
     "cost_per_segment": 2000,
     "upkeep_per_min": 0.5,
     "width_m": 7.0
+  },
+  "power": {
+    "_doc": "Stromnetz (Konzept 'Strom & Energieversorgung'). Stromleitungen laufen wie Strassen auf den Parzellengrenzen, sind aber ein eigenes Netz (dürfen neben einer Strasse liegen, auch an See und Berg). Eine Fabrik ist angeschlossen, wenn eine Leitung ihren Rand berührt; ohne Leitung stehen ihre Maschinen still. Ein Netz bekommt Strom von seinen Kraftwerken und, wenn es den Einspeisepunkt feed_node (Ecke zwischen Parzellen) erreicht, automatisch Zukauf zu import_price_kwh; Überschuss wird dort zu export_price_kwh verkauft. Ein Netz ohne Einspeisepunkt mit zu wenig Kraftwerksleistung drosselt alle Fabriken darin anteilig. Förderanlagen brauchen keinen Strom. plants: Kraftwerke auf einer eigenen Parzelle (Phase-1-Platzhalter: nur mit Geld gebaut, später aus dem Produkt Windkraftanlage).",
+    "feed_node": [10, 7],
+    "feed_name": "Umspannwerk Talstadt",
+    "line_cost_per_segment": 600,
+    "line_upkeep_per_min": 0.2,
+    "import_price_kwh": 10.0,
+    "export_price_kwh": 6.0,
+    "plants": {
+      "windpark": { "name": "Windpark", "cost": 25000, "kw": 300, "upkeep_per_min": 5, "workers": 0 }
+    }
   },
   "city_name": "Talstadt",
   "truck": {
@@ -137,19 +149,19 @@
     "name": "Talstadt",
     "population": 12000,
     "stock_minutes": 10,
-    "price_factor": 1.5,
+    "price_factor": 3.0,
     "needs": {
-      "brot": 2.0,
-      "kaese": 0.5,
-      "fisch": 0.5,
-      "ziegel": 1.0,
-      "zement": 0.5,
-      "glas": 0.5,
-      "schnittholz_bretter": 0.5,
-      "papier": 0.5,
-      "benzin_diesel": 20.0,
-      "stahl": 0.5,
-      "stahlbleche": 0.5
+      "brot": 5.0,
+      "kaese": 2.0,
+      "fisch": 2.5,
+      "ziegel": 4.0,
+      "zement": 3.0,
+      "glas": 3.0,
+      "schnittholz_bretter": 3.0,
+      "papier": 2.0,
+      "benzin_diesel": 80.0,
+      "stahl": 2.0,
+      "stahlbleche": 1.5
     }
   }
 }

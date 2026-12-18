@@ -37,6 +37,7 @@ var region: RegionMap = null   ## Phase 1 map; null in the test area
 var economy: Economy = null    ## Phase 1 account; null in the test area
 var fleet: TruckFleet = null   ## Phase 1 truck routes; null in the test area
 var city: SimCity = null       ## Phase 1 city; null in the test area
+var grid: PowerGrid = null     ## Phase 1 power network; null in the test area
 var time := 0.0                ## game seconds since start (world clock)
 var _cost_acc := 0.0
 var stats := StatsHistory.new()   ## time series for the Verlauf pages and dashboards
@@ -86,6 +87,7 @@ func reset() -> void:
 	economy = null
 	fleet = null
 	city = null
+	grid = null
 	time = 0.0
 	stats = StatsHistory.new()
 	recorder.reset()
@@ -342,16 +344,21 @@ func _charge_running_costs(dt: float) -> void:
 	var upkeep := float(rc["unterhalt"])
 	var f := dt / 60.0
 	var interest := economy.interest(money)
-	for pair: Array in [["lohn", wages], ["unterhalt", upkeep], ["zinsen", interest]]:
+	for pair: Array in [["lohn", wages], ["unterhalt", upkeep], ["zinsen", interest], ["strom", float(rc["strom"])]]:
 		var amount := float(pair[1]) * f
 		if amount > 0.0 and not infinite_money:
 			_set_money(money - amount)
 			economy.book(String(pair[0]), -amount, time)
+	if grid != null and grid.export_kw > 0.0:
+		var earned := grid.export_income_per_min(grid.export_kw) * f
+		_set_money(money + earned)
+		economy.book("strom_verkauf", earned, time)
 
 
-## Running costs per minute right now: {"lohn", "unterhalt", "zinsen", "summe"}.
+## Running costs per minute right now: {"lohn", "unterhalt", "zinsen", "strom", "summe"}
+## ("strom" = imported power).
 func running_costs() -> Dictionary:
-	var out := {"lohn": 0.0, "unterhalt": 0.0, "zinsen": 0.0}
+	var out := {"lohn": 0.0, "unterhalt": 0.0, "zinsen": 0.0, "strom": 0.0}
 	if economy == null:
 		out["summe"] = 0.0
 		return out
@@ -367,8 +374,15 @@ func running_costs() -> Dictionary:
 		var n := fleet.truck_count()
 		out["lohn"] += n * float(fleet.cfg.get("workers", 1)) * float(economy.cfg.get("wage_per_worker_min", 6.0))
 		out["unterhalt"] += n * float(fleet.cfg.get("upkeep_per_min", 4.0))
+	if grid != null:
+		out["unterhalt"] += region.power_lines.size() * grid.line_upkeep()
+		for q: Vector2i in region.plants:
+			var pd := grid.plant_def(String(region.plants[q]["type"]))
+			out["unterhalt"] += float(pd.get("upkeep_per_min", 0.0))
+			out["lohn"] += float(pd.get("workers", 0)) * float(economy.cfg.get("wage_per_worker_min", 6.0))
+		out["strom"] = grid.import_cost_per_min(grid.import_kw)
 	out["zinsen"] = economy.interest(money)
-	out["summe"] = float(out["lohn"]) + float(out["unterhalt"]) + float(out["zinsen"])
+	out["summe"] = float(out["lohn"]) + float(out["unterhalt"]) + float(out["zinsen"]) + float(out["strom"])
 	return out
 
 
@@ -389,6 +403,7 @@ func start_region() -> void:
 ## Truck fleet and city of a fresh or loaded region.
 func make_region_parts() -> void:
 	fleet = TruckFleet.new(self, reg.region.get("truck", {}))
+	grid = PowerGrid.new(reg.region.get("power", {}))
 	city = SimCity.new(reg, reg.region.get("city", {}), time) if not region.city_parcels.is_empty() else null
 
 
@@ -512,6 +527,8 @@ func _unique_name(base: String) -> String:
 	if region != null:
 		for mm: SimMine in region.mines.values():
 			taken[mm.name] = true
+		for pd: Dictionary in region.plants.values():
+			taken[String(pd["name"])] = true
 	if not taken.has(base):
 		return base
 	var i := 2
@@ -538,6 +555,12 @@ func rename_site(key: String, new_name: String) -> String:
 		if m == null:
 			return "Förderanlage nicht gefunden"
 		m.name = n
+	elif key.begins_with("kw:") and region != null:
+		var xy := key.substr(3).split("_")
+		var q := Vector2i(int(xy[0]), int(xy[1]))
+		if not region.plants.has(q):
+			return "Kraftwerk nicht gefunden"
+		region.plants[q]["name"] = n
 	else:
 		return "Kann nicht umbenannt werden"
 	plots_changed.emit()
@@ -553,6 +576,10 @@ func site_name(key: String) -> String:
 		var xy := key.substr(5).split("_")
 		var m: SimMine = region.mines.get(Vector2i(int(xy[0]), int(xy[1])))
 		return m.name if m else "Förderanlage (weg)"
+	if key.begins_with("kw:") and region != null:
+		var xy := key.substr(3).split("_")
+		var pd: Dictionary = region.plants.get(Vector2i(int(xy[0]), int(xy[1])), {})
+		return String(pd.get("name", "Kraftwerk (weg)"))
 	if key == "stadt" and city != null:
 		return city.name
 	return key
@@ -605,6 +632,88 @@ func build_road(a: Vector2i, b: Vector2i) -> Array:
 	if built > 0:
 		plots_changed.emit()
 	return [built, ""]
+
+
+# --- Phase 1: power ----------------------------------------------------------
+
+## Builds power line segments on the straight line from corner [param a] to
+## corner [param b] (same row or column). Returns [segments built, error or ""].
+func build_power_line(a: Vector2i, b: Vector2i) -> Array:
+	if a.x != b.x and a.y != b.y:
+		return [0, "Stromleitungen nur gerade entlang der Parzellengrenzen"]
+	var step := Vector2i(signi(b.x - a.x), signi(b.y - a.y))
+	var built := 0
+	var n := a
+	while n != b:
+		var seg := RegionMap.segment_between(n, n + step)
+		n += step
+		if region.power_lines.has(seg):
+			continue
+		var err := region.power_line_error(seg)
+		if err.is_empty() and not _free() and money < grid.line_cost():
+			err = "Nicht genug Geld (%s pro Abschnitt)" % format_money(grid.line_cost())
+		if not err.is_empty():
+			if built > 0:
+				plots_changed.emit()
+			return [built, err]
+		region.power_lines[seg] = true
+		_spend(grid.line_cost(), "bau")
+		built += 1
+	if built > 0:
+		plots_changed.emit()
+	return [built, ""]
+
+
+## Removes power line segment [param seg] and refunds it.
+func remove_power_line(seg: Vector3i) -> String:
+	if not region.power_lines.has(seg):
+		return "Hier ist keine Stromleitung"
+	region.power_lines.erase(seg)
+	_spend(-grid.line_cost(), "bau")
+	plots_changed.emit()
+	return ""
+
+
+## Builds a power plant of [param type] on own parcel [param p].
+func build_plant(p: Vector2i, type: String) -> String:
+	var pd := grid.plant_def(type)
+	if pd.is_empty():
+		return "Unbekanntes Kraftwerk"
+	var err := region.plant_error(p)
+	if not err.is_empty():
+		return err
+	var cost := float(pd.get("cost", 0.0))
+	if not _free() and money < cost:
+		return "Nicht genug Geld (%s benötigt)" % format_money(cost)
+	restore_plant(p, type)
+	_spend(cost, "bau")
+	plots_changed.emit()
+	return ""
+
+
+## Puts a power plant on [param p] without checks or cost (loading).
+func restore_plant(p: Vector2i, type: String, plant_name: String = "") -> void:
+	var pd := grid.plant_def(type)
+	region.plants[p] = {"type": type, "name": plant_name if not plant_name.is_empty() else _unique_name(String(pd.get("name", "Kraftwerk")))}
+
+
+## Tears down the power plant on [param p] and refunds it.
+func remove_plant(p: Vector2i) -> String:
+	if not region.plants.has(p):
+		return "Kein Kraftwerk"
+	var pd := grid.plant_def(String(region.plants[p]["type"]))
+	region.plants.erase(p)
+	_spend(-float(pd.get("cost", 0.0)), "bau")
+	plots_changed.emit()
+	return ""
+
+
+## Power of all floors of [param p] in kW: [installed, drawing now].
+func plot_power_kw(p: FactoryPlot) -> Vector2:
+	var v := Vector2.ZERO
+	for f: FactorySim in p.floors:
+		v += f.power_kw()
+	return v
 
 
 ## Removes road segment [param seg] and refunds it.
@@ -731,6 +840,8 @@ func advance(dt: float) -> void:
 			_charge_running_costs(_cost_acc)
 			_cost_acc = 0.0
 	if region != null:
+		if grid != null:
+			grid.update(self)
 		for m: SimMine in region.mines.values():
 			m.step(dt, time)
 		if city != null:
@@ -784,9 +895,9 @@ func site_costs_per_min(key: String) -> float:
 
 
 ## What the company owns besides cash, by kind (region only):
-## {"land", "hallen", "anlagen", "foerderanlagen", "lkw", "strassen"}.
+## {"land", "hallen", "anlagen", "foerderanlagen", "lkw", "strassen", "strom"}.
 func asset_values() -> Dictionary:
-	var out := {"land": 0.0, "hallen": 0.0, "anlagen": 0.0, "foerderanlagen": 0.0, "lkw": 0.0, "strassen": 0.0}
+	var out := {"land": 0.0, "hallen": 0.0, "anlagen": 0.0, "foerderanlagen": 0.0, "lkw": 0.0, "strassen": 0.0, "strom": 0.0}
 	for p in plots:
 		if economy != null:
 			out["hallen"] += economy.hall_cost(p.size_id)
@@ -797,6 +908,10 @@ func asset_values() -> Dictionary:
 		out["land"] += region.price(c)
 	out["foerderanlagen"] = region.mines.size() * float(region.cfg.get("mine", {}).get("cost", 15000.0))
 	out["strassen"] = region.roads.size() * road_cost()
+	if grid != null:
+		out["strom"] = region.power_lines.size() * grid.line_cost()
+		for q: Vector2i in region.plants:
+			out["strom"] += float(grid.plant_def(String(region.plants[q]["type"])).get("cost", 0.0))
 	if fleet != null:
 		out["lkw"] = fleet.truck_count() * fleet.truck_cost()
 	return out
