@@ -51,6 +51,17 @@ func truck_cost() -> float:
 	return float(cfg.get("cost", 12000.0))
 
 
+## Statistics key of the site at endpoint [param ep]: "f<plot>", "mine:<x>_<y>" or "stadt".
+static func site_key(ep: Dictionary) -> String:
+	match String(ep.get("kind", "")):
+		"mine":
+			var p: Vector2i = ep["parcel"]
+			return "mine:%d_%d" % [p.x, p.y]
+		"dock":
+			return "f%d" % int(ep["plot"])
+	return "stadt"
+
+
 func truck_count() -> int:
 	var n := 0
 	for r in routes:
@@ -78,11 +89,16 @@ func endpoint_site(ep: Dictionary) -> Array:
 
 
 ## Display name, e.g. "Förderanlage Eisenerz", "Fabrik 2 · Eingang 3", "Talstadt".
+## "Quelle → Ziel" of route [param r].
+func route_name(r: Dictionary) -> String:
+	return "%s → %s" % [endpoint_name(r["from"]), endpoint_name(r["to"])]
+
+
 func endpoint_name(ep: Dictionary) -> String:
 	match String(ep.get("kind", "")):
 		"mine":
 			var m: SimMine = world.region.mines.get(ep["parcel"])
-			return "Förderanlage %s" % world.reg.display_name(m.product) if m else "Förderanlage (weg)"
+			return m.name if m else "Förderanlage (weg)"
 		"dock":
 			var plot := world.plot_by_id(int(ep["plot"]))
 			if plot == null:
@@ -201,6 +217,15 @@ func remove_route(r: Dictionary) -> void:
 	world.pay(-truck_cost() * (r["trucks"] as Array).size(), "bau")
 	routes.erase(r)
 	_mark_docks()
+
+
+## The route truck [param truck_id] drives ({} when none).
+func route_of_truck(truck_id: int) -> Dictionary:
+	for r in routes:
+		for t: Dictionary in r["trucks"]:
+			if int(t["id"]) == truck_id:
+				return r
+	return {}
 
 
 func route_by_id(id: int) -> Dictionary:
@@ -395,6 +420,7 @@ func _unload(r: Dictionary, t: Dictionary) -> void:
 			var res: Array = world.city.deliver(String(it["p"]), float(it["n"]), world.time)
 			if float(res[0]) > 0.0:
 				world.pay(-float(res[1]), "stadt")
+				world.credit_site(site_key(r["from"]), float(res[1]))
 				r["moved"] = float(r["moved"]) + float(res[0])
 				it["n"] = float(it["n"]) - float(res[0])
 				t["units"] = maxf(0.0, float(t["units"]) - float(res[0]) / world.per_pallet(String(it["p"])))

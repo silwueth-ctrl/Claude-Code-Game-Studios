@@ -92,6 +92,14 @@ func _key(k: InputEventKey) -> void:
 			action.emit("toggle_map")
 		KEY_K:
 			action.emit("toggle_finance")
+		KEY_G:
+			action.emit("toggle_stats")
+		KEY_L:
+			action.emit("toggle_sites")
+		KEY_J:
+			action.emit("toggle_chain")
+		KEY_I:
+			action.emit("toggle_plot_stats")
 		KEY_PAGEUP:
 			action.emit("floor_up")
 		KEY_PAGEDOWN:

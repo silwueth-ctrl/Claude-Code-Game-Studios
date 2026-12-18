@@ -16,6 +16,8 @@ signal route_to_chosen(ep: Dictionary)      ## finish it with this target
 signal route_cancelled
 signal route_trucks_changed(route_id: int, delta: int)
 signal route_removed(route_id: int)
+signal rename_requested(site_key: String)
+signal overlay_toggled(layer: String, on: bool)
 
 var game: Node   ## Main
 var _root: Control
@@ -24,6 +26,7 @@ var _tools_box: VBoxContainer
 var _tool_btns: Dictionary = {}   ## tool -> Button
 var _info_panel: PanelContainer
 var _info_box: VBoxContainer
+var _tabs: InfoTabs
 var _hover_lbl: Label
 var _finance: PanelContainer
 var _finance_box: VBoxContainer
@@ -47,6 +50,7 @@ func setup(g: Node) -> void:
 	_build_info()
 	_build_finance()
 	_build_routes_panel()
+	_build_overlays()
 	_hover_lbl = Label.new()
 	_hover_lbl.add_theme_font_size_override("font_size", 13)
 	_hover_lbl.add_theme_color_override("font_outline_color", UiTheme.PANEL)
@@ -144,6 +148,65 @@ func _add_tool(tool: String, text: String) -> void:
 	_tool_btns[tool] = b
 
 
+const OVERLAY_HELP := {
+	"fluss": "Lkw-Routen: Breite = Paletten pro min, grau = nichts unterwegs",
+	"probleme": "Rot Stopp/Engpass · gelb Warnung",
+	"besitz": "Türkis = deins · frei: grün billig … rot teuer",
+	"finanzen": "Gewinn pro min je Standort: grün plus · rot minus",
+	"produktion": "Was jeder Standort pro min liefert",
+	"nachfrage": "Rund um die Stadt: je röter, desto mehr Bedarf offen",
+}
+var _overlay_panel: PanelContainer
+var overview_box: HBoxContainer   ## Standorte, Statistik, Ketten (added by the dashboards)
+var _overlay_btns: Dictionary = {}
+var _overlay_help: Label
+
+
+## Row of overlay switches at the bottom left of the map (combinable).
+func _build_overlays() -> void:
+	_overlay_panel = _panel()
+	_overlay_panel.anchor_top = 1.0
+	_overlay_panel.anchor_bottom = 1.0
+	_overlay_panel.offset_left = 12
+	_overlay_panel.offset_bottom = -40
+	_overlay_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var v := VBoxContainer.new()
+	_overlay_panel.add_child(v)
+	overview_box = HBoxContainer.new()
+	v.add_child(overview_box)
+	v.add_child(_label("Karten-Overlays (kombinierbar)", true, 12))
+	var h := HBoxContainer.new()
+	v.add_child(h)
+	for k: String in MapOverlays.LAYERS:
+		var b := _button(String(MapOverlays.LAYERS[k]), true)
+		b.add_theme_font_size_override("font_size", 12)
+		b.tooltip_text = String(OVERLAY_HELP[k])
+		var layer := k
+		b.toggled.connect(func(on: bool) -> void:
+			overlay_toggled.emit(layer, on)
+			_overlay_help_text())
+		h.add_child(b)
+		_overlay_btns[k] = b
+	_overlay_help = _label("", true, 12)
+	_overlay_help.visible = false
+	v.add_child(_overlay_help)
+
+
+func _overlay_help_text() -> void:
+	var lines: Array[String] = []
+	for k: String in _overlay_btns:
+		if (_overlay_btns[k] as Button).button_pressed:
+			lines.append("%s: %s" % [MapOverlays.LAYERS[k], OVERLAY_HELP[k]])
+	_overlay_help.text = "\n".join(lines)
+	_overlay_help.visible = not lines.is_empty()
+
+
+## Switches overlay [param layer] on or off (command line, tests).
+func set_overlay(layer: String, on: bool) -> void:
+	if _overlay_btns.has(layer):
+		(_overlay_btns[layer] as Button).button_pressed = on
+
+
 func _build_info() -> void:
 	_info_panel = _panel()
 	_info_panel.anchor_left = 1.0
@@ -152,9 +215,11 @@ func _build_info() -> void:
 	_info_panel.offset_right = -12
 	_info_panel.offset_top = 12
 	_info_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_info_box = VBoxContainer.new()
+	_tabs = InfoTabs.new(game.world.reg.bal("stats", "ranges_s", [300, 1800, 7200, 0]))
+	_tabs.custom_minimum_size.x = 276
+	_info_panel.add_child(_tabs)
+	_info_box = _tabs.status
 	_info_box.add_theme_constant_override("separation", 6)
-	_info_panel.add_child(_info_box)
 
 
 func _build_finance() -> void:
@@ -186,6 +251,7 @@ func set_map_visible(on: bool) -> void:
 	_tools_panel.visible = on
 	_info_panel.visible = on
 	_routes_panel.visible = on and _routes_btn != null and _routes_btn.button_pressed
+	_overlay_panel.visible = on
 	if not on:
 		_hover_lbl.visible = false
 
@@ -215,7 +281,7 @@ func hide_hover() -> void:
 
 
 func is_over_ui(pos: Vector2) -> bool:
-	for c: Control in [_tools_panel, _info_panel, _finance, _routes_panel]:
+	for c: Control in [_tools_panel, _info_panel, _finance, _routes_panel, _overlay_panel]:
 		if c.visible and c.get_global_rect().has_point(pos):
 			return true
 	return false
@@ -257,6 +323,8 @@ func _refresh_info() -> void:
 	var plot: FactoryPlot = w.plot_by_id(int(w.region.sites[p])) if w.region.sites.has(p) else null
 	var mine: SimMine = w.region.mines.get(p)
 	var sig := "%s|%s|%s|%s|%d|%d|%d|%s|%d|%d|%d" % [p, w.region.owned.has(p), plot.edit_mode if plot else "-", plot.floors.size() if plot else 0, int(w.money) / 500, w.region.roads.size(), int(mine.stock) if mine else -1, game.route_from, game.map_truck, game.route_pick_plot, int(w.time)]
+	_tabs.set_context(_map_context(), w)
+	_tabs.refresh_pages()
 	sig += "|%d|%d" % [w.fleet.routes.size(), w.fleet.truck_count()]
 	if plot:
 		sig += "|%d" % roundi(w.economy.plot_upkeep(plot))
@@ -308,7 +376,7 @@ func _refresh_info() -> void:
 		return
 	if mine:
 		_info_box.add_child(HSeparator.new())
-		_info_box.add_child(_label("Förderanlage · %s" % w.reg.display_name(mine.product), false, 15))
+		_name_row(mine.name, "mine:%d_%d" % [p.x, p.y])
 		var per := w.per_pallet(mine.product)
 		var unit := "L" if mine.liquid else "Stück"
 		var bar := ProgressBar.new()
@@ -331,7 +399,7 @@ func _refresh_info() -> void:
 		_info_box.add_child(rmm)
 	elif plot:
 		_info_box.add_child(HSeparator.new())
-		_info_box.add_child(_label(plot.name, false, 15))
+		_name_row(plot.name, "f%d" % plot.id)
 		var pt := RichTextLabel.new()
 		pt.bbcode_enabled = true
 		pt.fit_content = true
@@ -369,6 +437,38 @@ func _refresh_info() -> void:
 		buy.pressed.connect(func() -> void: buy_requested.emit(p))
 		_info_box.add_child(buy)
 	_summary()
+
+
+## Inspect context of what is selected on the map ({} = no Verlauf/Technik pages).
+func _map_context() -> Dictionary:
+	var w: WorldSim = game.world
+	var p: Vector2i = game.map_selection
+	if not (game.route_from as Dictionary).is_empty():
+		return {}
+	if int(game.map_truck) >= 0:
+		return {"kind": "truck", "id": int(game.map_truck)}
+	if not w.region.in_bounds(p):
+		return {}
+	if String(w.region.terrain(p).get("id", "")) == "stadt" and w.city:
+		return {"kind": "city"}
+	if w.region.mines.has(p):
+		return {"kind": "mine", "parcel": p}
+	if w.region.sites.has(p):
+		return {"kind": "plot", "plot": int(w.region.sites[p])}
+	return {}
+
+
+## Name row with a rename button.
+func _name_row(name: String, key: String) -> void:
+	var h := HBoxContainer.new()
+	var l := _label(name, false, 15)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(l)
+	var b := _button("✎")
+	b.tooltip_text = "Umbenennen"
+	b.pressed.connect(func() -> void: rename_requested.emit(key))
+	h.add_child(b)
+	_info_box.add_child(h)
 
 
 func _rich(text: String) -> RichTextLabel:

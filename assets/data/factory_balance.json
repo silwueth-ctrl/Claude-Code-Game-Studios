@@ -83,5 +83,15 @@
     "raw_price_liquid_l": 0.05,
     "per_craft_second": 1.0,
     "markup": 1.2
+  },
+  "stats": {
+    "interval_s": 5.0,
+    "bottleneck_log": 60,
+    "ranges_s": [
+      300,
+      1800,
+      7200,
+      0
+    ]
   }
 }

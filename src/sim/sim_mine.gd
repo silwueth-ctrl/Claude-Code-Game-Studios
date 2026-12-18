@@ -5,6 +5,7 @@ extends RefCounted
 ## stock; when the stock is full it stops. Trucks take loads from the stock.
 
 var parcel: Vector2i
+var name := ""               ## shown everywhere; set to "Förderanlage <Rohstoff>" when built, renamable
 var product: String
 var liquid := false
 var rate_per_min := 60.0      ## pieces (litres) per minute

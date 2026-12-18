@@ -74,6 +74,12 @@ func plot_wages(plot: FactoryPlot) -> float:
 ## everything built inside (machines, docks, belts, racks ...).
 func plot_upkeep(plot: FactoryPlot) -> float:
 	var rate := float(cfg.get("upkeep_rate_per_min", 0.002))
+	var hall := float(factory_cfg.get(plot.size_id, {}).get("upkeep_per_min", 0.0))
+	return hall + plot_value(plot) * rate
+
+
+## Purchase value of everything built inside [param plot] (not the hall).
+func plot_value(plot: FactoryPlot) -> float:
 	var value := 0.0
 	for f: FactorySim in plot.floors:
 		for m: SimMachine in f.machines.values():
@@ -89,8 +95,12 @@ func plot_upkeep(plot: FactoryPlot) -> float:
 		value += f.crossings.size() * _cost("bandkreuzung")
 		value += f.pipes.size() * _cost("rohrleitung")
 		value += f.tracks.size() * _cost("staplerweg")
-	var hall := float(factory_cfg.get(plot.size_id, {}).get("upkeep_per_min", 0.0))
-	return hall + value * rate
+	return value
+
+
+## Running costs of [param plot] per minute while it runs (wages + upkeep).
+func plot_costs(plot: FactoryPlot) -> float:
+	return plot_wages(plot) + plot_upkeep(plot)
 
 
 func _cost(def_id: String) -> float:

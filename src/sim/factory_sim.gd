@@ -620,6 +620,7 @@ func _step_belt(b: SimBelt, dt: float) -> void:
 	var front: Dictionary = b.items[0]
 	if float(front["pos"]) >= 1.0 and _hand_over(b, front):
 		b.items.remove_at(0)
+		b.note_pass(time)
 	# Advance the rest, keeping spacing.
 	var limit := 1.0
 	for it: Dictionary in b.items:

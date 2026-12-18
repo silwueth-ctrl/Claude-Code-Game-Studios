@@ -7,16 +7,28 @@ extends RefCounted
 ## time stands still).
 ##
 ## A problem: {"key", "kind", "sev", "text", "plot_id", "floor", "cell",
-## "since"}. kind is one of KINDS; each kind can be muted for the alarm
-## sound in the settings.
+## "since"}, or on the map {"parcel": Vector2i} / {"truck": id} / {"city": true}
+## instead of plot_id. kind is one of KINDS; each kind can be muted for the
+## alarm sound in the settings.
+##
+## [member log] keeps the history (game time when a problem showed up and
+## ended) for the Engpass-Historie of the factory statistics.
 
 const KINDS := {
 	"stopp": "Produktionsstopp",
 	"lager_voll": "Lager voll",
 	"engpass": "Engpass",
 	"warnung": "Warnung",
+	"konto": "Konto im Minus",
+	"transport": "Transport",
+	"stadt": "Stadt unversorgt",
 }
-const SEVERITY := {"stopp": 3, "lager_voll": 3, "engpass": 2, "warnung": 1}
+const SEVERITY := {"stopp": 3, "lager_voll": 3, "engpass": 2, "warnung": 1, "konto": 3, "transport": 2, "stadt": 2}
+
+## History: {"key", "kind", "sev", "text", "plot_id" (or -1), "start": game s, "end": game s or -1}
+var log: Array[Dictionary] = []
+var log_max := 60
+var _open_log: Dictionary = {}   ## key -> its log entry while the problem lasts
 
 var items: Array[Dictionary] = []
 var _first_seen: Dictionary = {}   ## key -> game seconds when it showed up
@@ -40,6 +52,8 @@ func scan(world: WorldSim, clock: float) -> Array[Dictionary]:
 			continue
 		for fi in p.floors.size():
 			_scan_floor(world.reg, p, fi, found)
+	if world.is_region():
+		_scan_region(world, found)
 	var fresh: Array[Dictionary] = []
 	var keep := {}
 	for e: Dictionary in found:
@@ -51,12 +65,72 @@ func scan(world: WorldSim, clock: float) -> Array[Dictionary]:
 	for k: String in _first_seen.keys():
 		if not keep.has(k):
 			_first_seen.erase(k)
+	_update_log(found, keep, world.time)
+	var counts := {}
+	for e: Dictionary in found:
+		if e.has("plot_id"):
+			counts[int(e["plot_id"])] = int(counts.get(int(e["plot_id"]), 0)) + 1
+	world.problem_counts = counts
 	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if int(a["sev"]) != int(b["sev"]):
 			return int(a["sev"]) > int(b["sev"])
 		return float(a["since"]) > float(b["since"]))
 	items = found
 	return fresh
+
+
+func _update_log(found: Array[Dictionary], keep: Dictionary, now: float) -> void:
+	for e: Dictionary in found:
+		if not _open_log.has(e["key"]):
+			var entry := {"key": e["key"], "kind": e["kind"], "sev": e["sev"], "text": e["text"], "plot_id": int(e.get("plot_id", -1)), "start": now, "end": -1.0}
+			for k: String in ["floor", "cell", "parcel", "truck", "city"]:
+				if e.has(k):
+					entry[k] = e[k]
+			_open_log[e["key"]] = entry
+			log.append(entry)
+	for k: String in _open_log.keys():
+		if not keep.has(k):
+			(_open_log[k] as Dictionary)["end"] = now
+			_open_log.erase(k)
+	while log.size() > log_max:
+		_open_log.erase(log[0]["key"])
+		log.remove_at(0)
+
+
+## Log entries of plot [param plot_id], newest first.
+func log_for(plot_id: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i in range(log.size() - 1, -1, -1):
+		if int(log[i]["plot_id"]) == plot_id:
+			out.append(log[i])
+	return out
+
+
+## Highest severity of the open problems of plot [param plot_id] (0 = none).
+func worst_for(plot_id: int) -> int:
+	var w := 0
+	for e: Dictionary in items:
+		if int(e.get("plot_id", -1)) == plot_id:
+			w = maxi(w, int(e["sev"]))
+	return w
+
+
+func _scan_region(world: WorldSim, out: Array[Dictionary]) -> void:
+	var reg := world.reg
+	if world.money < 0.0 and not world.infinite_money:
+		out.append({"key": "konto", "kind": "konto", "sev": SEVERITY["konto"], "text": "Konto im Minus (%s): Zins läuft, Bauen gesperrt" % WorldSim.format_money(world.money), "city": true})
+	for c: Vector2i in world.region.mines:
+		var m: SimMine = world.region.mines[c]
+		if m.full() and world.fleet.routes_at({"kind": "mine", "parcel": c}).is_empty():
+			out.append({"key": "mine|%d|%d" % [c.x, c.y], "kind": "transport", "sev": SEVERITY["transport"], "text": "%s: Haufen voll, kein Lkw holt ab" % m.name, "parcel": c})
+	for r: Dictionary in world.fleet.routes:
+		for t: Dictionary in r["trucks"]:
+			if String(t["state"]) == "keine_strasse":
+				out.append({"key": "truck|%d" % int(t["id"]), "kind": "transport", "sev": SEVERITY["transport"], "text": "Lkw %d: keine Strassenverbindung (%s)" % [int(t["id"]), world.fleet.route_name(r)], "truck": int(t["id"])})
+	if world.city != null:
+		for prod: String in world.city.needs:
+			if world.city.sold.has(prod) and world.stats.has("stadt:" + prod) and world.stats.average("stadt:" + prod, 300.0, world.time) <= 0.0:
+				out.append({"key": "stadt|" + prod, "kind": "stadt", "sev": SEVERITY["stadt"], "text": "%s bekommt keine %s mehr" % [world.city.name, reg.display_name(prod)], "city": true})
 
 
 func _add(out: Array[Dictionary], kind: String, p: FactoryPlot, fi: int, cell: Vector2i, text: String) -> void:
