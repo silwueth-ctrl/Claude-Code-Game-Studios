@@ -10,6 +10,7 @@ const GROUND_Y := -0.06
 var world: WorldSim
 var region: RegionMap
 var _terrain: MeshInstance3D
+var _people: PeopleView           ## passers-by in the cities (close zoom only)
 var _owned: MeshInstance3D
 var _hover: MeshInstance3D
 var _select: MeshInstance3D
@@ -47,6 +48,10 @@ func setup(w: WorldSim) -> void:
 	_build_terrain()
 	_build_mountains()
 	_build_city()
+	_people = PeopleView.new()
+	_people.visible = false
+	add_child(_people)
+	_people.build_city(w, parcel_m(), GROUND_Y)
 	_owned = MeshInstance3D.new()
 	add_child(_owned)
 	_roads = MeshInstance3D.new()
@@ -79,6 +84,17 @@ func setup(w: WorldSim) -> void:
 	_hover.visible = false
 	_select.visible = false
 	refresh()
+
+
+## Shows the passers-by only when the camera is close (zoom/LOD).
+func set_people_visible(on: bool) -> void:
+	if _people != null and _people.visible != on:
+		_people.visible = on
+
+
+## Camera distance below which passers-by appear on the map.
+func people_distance() -> float:
+	return float(world.reg.bal("people", "show_distance_city", 110.0))
 
 
 ## Side of one parcel in metres.

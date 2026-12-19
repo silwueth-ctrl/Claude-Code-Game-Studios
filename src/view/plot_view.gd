@@ -22,6 +22,7 @@ var _entities: Node3D
 var _goods: MeshInstancer        ## products on belts and pallets, pallets themselves
 var _hall: Node3D                ## walls, columns, trusses, lamps (rebuilt with the layout)
 var _hall_sides: Dictionary = {} ## outward Vector2i -> Node3D (hidden when facing the camera)
+var _people: PeopleView          ## the crew standing at the machines (close zoom only)
 var _roof: Node3D                ## roof trusses and lamps (hidden with show_roof)
 
 ## Roof trusses and hanging lamps on or off for every hall (key U, "Dach").
@@ -53,6 +54,8 @@ func setup(w: WorldSim, p: FactoryPlot, f: int = 0) -> void:
 	add_child(_goods)
 	_hall = Node3D.new()
 	add_child(_hall)
+	_people = PeopleView.new()
+	add_child(_people)
 	sim.layout_changed.connect(rebuild)
 	rebuild()
 
@@ -126,6 +129,7 @@ func rebuild() -> void:
 		_forklift_nodes[f.id] = fn
 	_fluid_sig = _fluid_signature()
 	_build_hall()
+	_people.build_crew(world, sim, floor_idx, plot.origin.x * 131 + plot.origin.y * 17, CELL)
 
 
 func cell_center(c: Vector2i) -> Vector3:
@@ -781,6 +785,18 @@ func _process(delta: float) -> void:
 	_update_forklifts()
 	_update_status()
 	_update_cutaway()
+	_update_people_lod()
+
+
+## People appear only when the camera is close (zoom/LOD), the factory's
+## own view distance or the configured one, whichever is larger.
+func _update_people_lod() -> void:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null:
+		return
+	var center := global_position + Vector3(sim.size.x, 0.0, sim.size.y) * CELL * 0.5
+	var limit := maxf(float(world.reg.bal("people", "show_distance_plot", 90.0)), ZoomLod.plot_view_distance(sim.size.x, CELL) * 1.25)
+	_people.visible = cam.global_position.distance_to(center) <= limit
 
 
 func _update_forklifts() -> void:

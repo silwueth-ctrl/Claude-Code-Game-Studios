@@ -53,6 +53,7 @@ extends Node3D
 ##   --mapselect=<x,y> region: select parcel x,y on the map
 ##   --maptool=<tool>  region: map tool (buy, factory:mittel, ...); ghost at the selected parcel
 ##   --mapfocus=<x,y,d> region: camera on parcel x,y from distance d
+##   --pitch=<deg>     camera pitch in degrees (screenshots)
 ##   --wheel=<n>       region: turn the mouse wheel n steps (negative = out), one per frame, at the screen centre
 ##   --finance         open the account panel ("Konto")
 ##   --startmenu       show the start screen even with other options
@@ -800,6 +801,8 @@ func _process(delta: float) -> void:
 		_wheel_left -= int(st)
 		_on_zoom(st, get_viewport().get_visible_rect().size * 0.5)
 	_fade_labels()
+	if _region_view != null:
+		_region_view.set_people_visible(map_mode and _rig.distance <= _region_view.people_distance())
 	world.tick(delta)
 	_scan_t -= delta
 	if _scan_t <= 0.0:
@@ -1081,6 +1084,8 @@ func _apply_cmdline() -> void:
 			var f := a.split("=")[1].split(",")
 			var pm := world.region.parcel_cells * CELL
 			_rig.focus(Vector3((float(f[0]) + 0.5) * pm, 0.0, (float(f[1]) + 0.5) * pm), float(f[2]) if f.size() > 2 else 200.0)
+		elif a.begins_with("--pitch="):
+			_rig.pitch = deg_to_rad(float(a.split("=")[1]))
 		elif a.begins_with("--wheel="):
 			_wheel_left = int(a.split("=")[1])
 		elif a == "--finance":
