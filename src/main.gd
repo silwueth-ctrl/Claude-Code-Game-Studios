@@ -39,7 +39,7 @@ extends Node3D
 ##   --power=ax,ay,bx,by region: power line between two corners · --plant=x,y[,type] power plant
 ##   --print       print account and bookings (headless balance checks)
 ##   --overlay=<a,b> region: switch on map overlays (fluss, probleme, besitz, finanzen, produktion, nachfrage, strom)
-##   --bank=<a,b>   region: loan:<$>, bond:<$>, stock:<id>:<n> (deals for screenshots) · --capital[=tab] open Bank & Börse
+##   --bank=<a,b>   region: loan:<$>, bond:<$>, stock:<id>:<n>, ipo:<n>, insure:<id>, takeover:<id> (deals for screenshots) · --capital[=tab] open Bank & Börse
 ##   --stats=<Reiter> open the statistics menu on a tab (Übersicht, Produktion …)
 ##   --plotstats   open the statistics of the current factory
 ##   --sites       open the site list
@@ -1123,6 +1123,12 @@ func _apply_cmdline() -> void:
 						world.capital.buy_bond(world, float(q[1]))
 					"stock":
 						world.capital.buy_stock(world, q[1], int(q[2]))
+					"ipo":
+						world.capital.sell_own_shares(world, int(q[1]))
+					"insure":
+						world.capital.insurance.subscribe(world, q[1])
+					"takeover":
+						world.capital.take_over(world, q[1])
 		elif a.begins_with("--capital"):
 			capital_panel.open(int(a.split("=")[1]) if "=" in a else 0)
 		elif a == "--plotstats":
@@ -1205,6 +1211,11 @@ func _clear_views() -> void:
 
 
 ## Starts a new game in the Phase-1 region (replaces the test area).
+## Accident message of the insurance business, shown as a toast.
+func _on_incident(text: String) -> void:
+	_hud.toast(text)
+
+
 func start_region() -> void:
 	_clear_views()
 	world.start_region()
@@ -1219,6 +1230,8 @@ func start_region() -> void:
 
 
 func _setup_region_ui() -> void:
+	if world.capital != null and not world.capital.insurance.incident.is_connected(_on_incident):
+		world.capital.insurance.incident.connect(_on_incident)
 	if _region_view:
 		_region_view.queue_free()
 	_region_view = RegionView.new()

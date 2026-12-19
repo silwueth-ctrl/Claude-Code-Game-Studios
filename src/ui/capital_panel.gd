@@ -2,7 +2,9 @@ class_name CapitalPanel
 extends Control
 ## Phase 2: window "Bank & Börse" (key N): loans, bonds and shares of the
 ## [CapitalMarket]. Style 7a "Petrol" (colours only from [UiTheme]). Display and
-## buttons only: every deal goes through the market's own methods.
+## buttons only: every deal goes through the market's own methods. Tabs: loans,
+## bonds, shares (with Beteiligung and Übernahme), Börsengang of the own company
+## and insurance.
 
 var game: Node
 var world: WorldSim:
@@ -18,7 +20,7 @@ var _updaters: Array[Callable] = []
 var _sig := ""
 var _t := 0.0
 
-const TABS: Array[String] = ["Kredite", "Anleihen", "Aktien"]
+const TABS: Array[String] = ["Kredite", "Anleihen", "Aktien", "Börsengang", "Versicherungen"]
 
 
 ## Small price chart that scales between its own minimum and maximum.
@@ -88,7 +90,7 @@ func setup(g: Node) -> void:
 
 ## Adds the button "Bank & Börse" to [param bar] at position [param at].
 func add_button(bar: HBoxContainer, at: int) -> void:
-	btn = _button("Bank & Börse", "Kredite, Anleihen und Aktien (N)")
+	btn = _button("Bank & Börse", "Kredite, Anleihen, Aktien, Börsengang und Versicherungen (N)")
 	btn.pressed.connect(toggle)
 	bar.add_child(btn)
 	bar.move_child(btn, at)
@@ -109,7 +111,7 @@ func toggle() -> void:
 		open()
 
 
-## Opens the window on tab [param tab] (0 Kredite, 1 Anleihen, 2 Aktien).
+## Opens the window on tab [param tab] (0 Kredite, 1 Anleihen, 2 Aktien, 3 Börsengang, 4 Versicherungen).
 func open(tab: int = -1) -> void:
 	if world.capital == null:
 		return
@@ -165,6 +167,10 @@ func _build() -> void:
 			_page_bonds()
 		"Aktien":
 			_page_stocks()
+		"Börsengang":
+			_page_ipo()
+		"Versicherungen":
+			_page_insurance()
 	for u in _updaters:
 		u.call()
 
@@ -291,9 +297,12 @@ func _stock_row(s: Dictionary) -> void:
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", UiTheme.card(UiTheme.PANEL_2, UiTheme.RADIUS_BUTTON))
 	_body.add_child(card)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	card.add_child(col)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
-	card.add_child(h)
+	col.add_child(h)
 	var name_box := VBoxContainer.new()
 	name_box.custom_minimum_size.x = 150
 	h.add_child(name_box)
@@ -326,8 +335,33 @@ func _stock_row(s: Dictionary) -> void:
 				_say(cap.sell_stock(world, id, count), "%d Aktien %s verkauft" % [count, cur["name"]]))
 		btns.add_child(b)
 		buttons.append(b)
+	var tk := HBoxContainer.new()
+	tk.add_theme_constant_override("separation", 10)
+	col.add_child(tk)
+	var tk_text := _label("", true, 12)
+	tk_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tk.add_child(tk_text)
+	var tk_btn := _button("Übernehmen")
+	tk_btn.pressed.connect(func() -> void:
+		var cur := cap.stock_by_id(id)
+		_say(cap.take_over(world, id), "%s übernommen, jetzt eine Tochterfirma" % cur["name"]))
+	tk.add_child(tk_btn)
 	_updaters.append(func() -> void:
 		var cur := cap.stock_by_id(id)
+		if bool(cur["acquired"]):
+			tk_text.text = "TOCHTERFIRMA: gehört dir ganz, ihr voller Gewinn fliesst dir zu"
+			tk_text.add_theme_color_override("font_color", UiTheme.TEAL)
+			tk_btn.visible = false
+		else:
+			var stake := float(cur["owned"]) / float(cur["total"]) * 100.0
+			if cap.has_stake(cur):
+				tk_text.text = "BETEILIGUNG %.0f %%: Dividende ×%.2f. Übernahme der übrigen Aktien: %s (Aufschlag %.0f %%, Gebühr %.0f %%)" % [stake, float(cap.cfg.get("takeover", {}).get("stake_bonus", 1.25)), WorldSim.format_money(cap.takeover_cost(cur)), float(cap.cfg.get("takeover", {}).get("premium", 0.3)) * 100.0, float(cap.cfg.get("takeover", {}).get("fee", 0.02)) * 100.0]
+				tk_text.add_theme_color_override("font_color", UiTheme.OK)
+			else:
+				tk_text.text = "Beteiligung ab %.0f %% (%d Aktien): Bonus auf die Dividende und Übernahme möglich" % [float(cap.cfg.get("takeover", {}).get("min_stake", 0.2)) * 100.0, ceili(float(cur["total"]) * float(cap.cfg.get("takeover", {}).get("min_stake", 0.2)))]
+				tk_text.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+			tk_btn.visible = cap.has_stake(cur)
+			tk_btn.disabled = world.money < cap.takeover_cost(cur) * (1.0 + float(cap.cfg.get("takeover", {}).get("fee", 0.02))) and not world.infinite_money
 		spark.values = cur["history"]
 		spark.queue_redraw()
 		var ch := cap.change_pct(cur)
@@ -335,10 +369,128 @@ func _stock_row(s: Dictionary) -> void:
 		price.add_theme_color_override("font_color", UiTheme.OK if ch >= 0.0 else UiTheme.BAD)
 		var gain := cap.stock_gain(cur)
 		held.text = "%d Stück\n%s%s" % [int(cur["owned"]), "+" if gain > 0.5 else "", WorldSim.format_money(gain)] if int(cur["owned"]) > 0 else "keine Aktien"
-		buttons[0].disabled = world.money < 10.0 * float(cur["price"]) * 1.01 and not world.infinite_money
-		buttons[1].disabled = world.money < 100.0 * float(cur["price"]) * 1.01 and not world.infinite_money
-		buttons[2].disabled = int(cur["owned"]) < 1
-		buttons[3].disabled = int(cur["owned"]) < 1)
+		var done := bool(cur["acquired"])
+		buttons[0].disabled = done or (world.money < 10.0 * float(cur["price"]) * 1.01 and not world.infinite_money)
+		buttons[1].disabled = done or (world.money < 100.0 * float(cur["price"]) * 1.01 and not world.infinite_money)
+		buttons[2].disabled = done or int(cur["owned"]) < 1
+		buttons[3].disabled = done or int(cur["owned"]) < 1)
+
+
+func _page_ipo() -> void:
+	var cap := world.capital
+	var steps: Array = cap.cfg.get("ipo", {}).get("steps", [500, 1000, 2500])
+	_kpis([
+		["Kurs eigene Aktie", func() -> Array: return ["%.2f $" % cap.own_price(world), UiTheme.TEXT]],
+		["Eigener Anteil", func() -> Array: return ["%.0f %%" % (cap.own_share() * 100.0), UiTheme.BAD if cap.lost_control() else UiTheme.OK]],
+		["Dividende an Aktionäre pro min", func() -> Array: return [WorldSim.format_money(cap.own_dividend_per_min(world)), UiTheme.BAD if cap.own_outside > 0 else UiTheme.TEXT_DIM]],
+		["Bisher eingenommen", func() -> Array: return [WorldSim.format_money(cap.own_raised), UiTheme.TEXT]],
+	])
+	var status := _label("", false, 13)
+	_body.add_child(status)
+	_updaters.append(func() -> void:
+		if cap.own_outside == 0 and world.net_worth() < cap.ipo_min_worth():
+			status.text = "Börsengang ab %s Vermögen (jetzt %s)" % [WorldSim.format_money(cap.ipo_min_worth()), WorldSim.format_money(world.net_worth())]
+			status.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+		else:
+			status.text = "%d von %d Aktien im Umlauf, %d dürfen verkauft werden" % [cap.own_outside, cap.own_total(), cap.own_max_outside()]
+			status.add_theme_color_override("font_color", UiTheme.TEXT))
+	_body.add_child(_label("AKTIEN DER EIGENEN FIRMA VERKAUFEN", true, 12))
+	var sell := HBoxContainer.new()
+	sell.add_theme_constant_override("separation", 8)
+	_body.add_child(sell)
+	for a in steps:
+		var n := int(a)
+		var b := _button("")
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func() -> void: _say(cap.sell_own_shares(world, n), "%d Aktien der eigenen Firma verkauft" % n))
+		sell.add_child(b)
+		_updaters.append(func() -> void:
+			b.text = "%d Stück (%.1f %%)\n%s" % [n, float(n) / float(cap.own_total()) * 100.0, WorldSim.format_money(float(n) * cap.own_price(world) * (1.0 - float(cap.cfg.get("ipo", {}).get("fee", 0.03))))]
+			b.disabled = cap.own_outside + n > cap.own_max_outside() or (cap.own_outside == 0 and world.net_worth() < cap.ipo_min_worth()))
+	_body.add_child(_label("AKTIEN ZURÜCKKAUFEN", true, 12))
+	var back := HBoxContainer.new()
+	back.add_theme_constant_override("separation", 8)
+	_body.add_child(back)
+	for a in steps:
+		var n := int(a)
+		var b := _button("")
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func() -> void: _say(cap.buy_back_own(world, n), "%d Aktien zurückgekauft" % n))
+		back.add_child(b)
+		_updaters.append(func() -> void:
+			b.text = "%d Stück\n%s" % [n, WorldSim.format_money(float(n) * cap.own_price(world) * (1.0 + float(cap.cfg.get("ipo", {}).get("buyback_fee", 0.01))))]
+			b.disabled = n > cap.own_outside or (world.money < float(n) * cap.own_price(world) * 1.01 and not world.infinite_money))
+	var all := _button("Alle zurückkaufen")
+	all.pressed.connect(func() -> void: _say(cap.buy_back_own(world, cap.own_outside), "Alle Aktien zurückgekauft, die Firma gehört wieder dir"))
+	_body.add_child(all)
+	_updaters.append(func() -> void: all.disabled = cap.own_outside <= 0)
+	var ipo: Dictionary = cap.cfg.get("ipo", {})
+	_body.add_child(_note("Du holst Geld von aussen, gibst aber Gewinn ab: Aktionäre bekommen %.2f %% des Werts ihrer Aktien pro Minute. Der Kurs ist dein Vermögen geteilt durch %d Aktien und folgt der Marktstimmung. Gebühr %.0f %% beim Verkauf, %.0f %% beim Rückkauf. Kontrollverlust: hältst du unter %.0f %% der Firma, schrumpft der Kreditrahmen auf %.0f %%. Es gibt keine feindliche Übernahme, du kannst immer zurückkaufen." % [float(ipo.get("payout_per_min", 0.0004)) * 100.0, cap.own_total(), float(ipo.get("fee", 0.03)) * 100.0, float(ipo.get("buyback_fee", 0.01)) * 100.0, float(ipo.get("control_share", 0.5)) * 100.0, float(ipo.get("control_credit_factor", 0.7)) * 100.0]))
+
+
+func _page_insurance() -> void:
+	var cap := world.capital
+	var ins := cap.insurance
+	_kpis([
+		["Prämien pro min", func() -> Array: return [WorldSim.format_money(ins.premiums_per_min()), UiTheme.TEXT]],
+		["Schäden gesamt", func() -> Array: return [WorldSim.format_money(ins.total_damage), UiTheme.BAD if ins.total_damage > 0.0 else UiTheme.TEXT_DIM]],
+		["Versicherung zahlte", func() -> Array: return [WorldSim.format_money(ins.total_paid), UiTheme.OK if ins.total_paid > 0.0 else UiTheme.TEXT_DIM]],
+		["Prämien gesamt", func() -> Array: return [WorldSim.format_money(ins.total_premium), UiTheme.TEXT]],
+	])
+	for t: Dictionary in ins.types():
+		_policy_row(t)
+	_body.add_child(_label("SCHADENSFÄLLE", true, 12))
+	var list := _mono("")
+	_body.add_child(list)
+	_updaters.append(func() -> void:
+		if ins.log.is_empty():
+			list.text = "Noch keine Schäden."
+			return
+		var lines: PackedStringArray = []
+		for e: Dictionary in ins.log:
+			lines.append("%s   %s   Schaden %s   %s" % [_clock(float(e["t"])), String(e["name"]), WorldSim.format_money(float(e["damage"])), ("Versicherung zahlte %s" % WorldSim.format_money(float(e["paid"]))) if float(e["paid"]) > 0.0 else "nicht versichert"])
+		list.text = "\n".join(lines))
+	_body.add_child(_note("Schäden treffen zufällig, jeweils einen Teil des Werts, nie die ganze Firma. Eine Police zahlt den Schaden bis auf den Selbstbehalt. Die Prämie wächst mit dem versicherten Wert. In den ersten %d Minuten passiert nichts. Kündigen ist jederzeit möglich." % roundi(float(ins.cfg.get("grace_min", 10.0)))))
+
+
+func _policy_row(t: Dictionary) -> void:
+	var cap := world.capital
+	var ins := cap.insurance
+	var id := String(t["id"])
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UiTheme.card(UiTheme.PANEL_2, UiTheme.RADIUS_BUTTON))
+	_body.add_child(card)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	card.add_child(h)
+	var name_box := VBoxContainer.new()
+	name_box.custom_minimum_size.x = 300
+	h.add_child(name_box)
+	name_box.add_child(_label(String(t.get("name", id)), false, 14))
+	name_box.add_child(_label(String(t.get("text", "")), true, 11))
+	var info := _mono("")
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(info)
+	var b := _button("")
+	b.custom_minimum_size.x = 110
+	b.pressed.connect(func() -> void:
+		if ins.is_insured(id):
+			_say(ins.cancel(id), "%s gekündigt" % t.get("name", id))
+		else:
+			_say(ins.subscribe(world, id), "%s abgeschlossen" % t.get("name", id)))
+	h.add_child(b)
+	_updaters.append(func() -> void:
+		ins.refresh(world)
+		var on := ins.is_insured(id)
+		info.text = "Versichert: %s\nPrämie %s/min · Risiko %s/min\nSelbstbehalt %.0f %%" % [WorldSim.format_money(ins.value_of(id)), WorldSim.format_money(ins.premium_per_min(id)), WorldSim.format_money(ins.expected_damage_per_min(id)), float(t.get("deductible", 0.1)) * 100.0]
+		info.add_theme_color_override("font_color", UiTheme.OK if on else UiTheme.TEXT)
+		b.text = "Kündigen" if on else "Abschliessen"
+		b.disabled = not on and ins.value_of(id) <= 0.0)
+
+
+## Game time as h:mm for the damage list.
+func _clock(t: float) -> String:
+	return "%d:%02d" % [int(t / 3600.0), int(t / 60.0) % 60]
 
 
 func _chart_note() -> void:
