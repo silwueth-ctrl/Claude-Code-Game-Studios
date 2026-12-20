@@ -9,7 +9,13 @@ extends Node3D
 const CLICK_TOLERANCE_PX: float = 5.0
 const TOOL_ID: String = "belt"
 const ITEM_SIZE: float = 0.6
-const BELT_HEIGHT: float = 0.35
+## Mass-Raster: Bandoberkante auf 0.7 m, Band 1.2 m breit, Gestell 1.6 m breit (Zelle 2 m).
+const BELT_HEIGHT: float = 0.7
+const BELT_WIDTH: float = 1.2
+const FRAME_WIDTH: float = 1.6
+const RAIL_SIZE: Vector2 = Vector2(0.2, 0.3)  # Breite, Höhe der Seitenwange
+const SURFACE_THICK: float = 0.12
+const LEG_SIZE: float = 0.14
 const PALLET_SIZE: float = 0.95
 const PALLET_HEIGHT: float = 0.15
 const LOAD_HEIGHT: float = 0.5
@@ -24,6 +30,8 @@ var mode: ModeState
 var tools: ToolState
 
 var _belt_mat: StandardMaterial3D
+var _rail_mat: StandardMaterial3D
+var _leg_mat: StandardMaterial3D
 var _chevron_mat: StandardMaterial3D
 var _ok_mat: StandardMaterial3D
 var _bad_mat: StandardMaterial3D
@@ -46,8 +54,10 @@ var economy: Economy
 
 
 func _ready() -> void:
-	_belt_mat = _solid(Color(0.16, 0.17, 0.19))
-	_chevron_mat = _solid(Color(0.85, 0.75, 0.3))
+	_belt_mat = _solid(Color(0.2, 0.21, 0.23))
+	_rail_mat = _solid(Color(0.29, 0.42, 0.6))
+	_leg_mat = _solid(Color(0.78, 0.8, 0.82))
+	_chevron_mat = _solid(Color(0.95, 0.82, 0.35))
 	_ok_mat = _transparent(Color(0.2, 0.85, 0.5, 0.5))
 	_bad_mat = _transparent(Color(0.95, 0.25, 0.25, 0.5))
 
@@ -267,43 +277,79 @@ func _update_ghost() -> void:
 		_ghosts.append(g)
 
 
-## Grey-Box-Band: flache dunkle Platte mit gelbem Pfeil in Laufrichtung.
-## Kommt die Ware von der Seite (in_dir != dir), wird es eine Kurve aus zwei halben Platten.
+## Bandstück einer Zelle im Mass-Raster: dunkles Band (Oberkante 0.7 m) zwischen zwei blauen
+## Seitenwangen, darunter zwei Stützbeine. Kommt die Ware von der Seite (in_dir != dir),
+## wird es eine 90°-Kurve: Band als L, aussen durchgehende Wangen, innen nur kurze Stücke.
 func _make_belt(cell: Vector2i, dir: Vector2i, ghost_mat: StandardMaterial3D,
 		in_dir: Vector2i = Vector2i.ZERO) -> Node3D:
 	if in_dir == Vector2i.ZERO:
 		in_dir = dir
-	var mat: StandardMaterial3D = ghost_mat if ghost_mat else _belt_mat
+	var surf: StandardMaterial3D = ghost_mat if ghost_mat else _belt_mat
+	var rail: StandardMaterial3D = ghost_mat if ghost_mat else _rail_mat
+	var leg: StandardMaterial3D = ghost_mat if ghost_mat else _leg_mat
 	var root := Node3D.new()
 	root.position = _cell_center(cell, 0.0)
-	var w: float = cell_size * 0.8
+	var h: float = cell_size * 0.5  # halbe Zelle = Abstand Mitte bis Rand
+	var r: float = (FRAME_WIDTH - RAIL_SIZE.x) * 0.5  # Abstand Mitte bis Wangenmitte
+	var out3 := Vector3(dir.x, 0, dir.y)
+	var in3 := Vector3(in_dir.x, 0, in_dir.y)
+	var surf_y: float = BELT_HEIGHT - SURFACE_THICK * 0.5
+	var rail_y: float = BELT_HEIGHT - 0.12 + RAIL_SIZE.y * 0.5
 	if in_dir == dir:
-		_add_plate(root, Vector3(w, BELT_HEIGHT, cell_size), Vector3.ZERO, dir, mat)
+		var side := Vector3(dir.y, 0, -dir.x)
+		_segment(root, -out3 * h, out3 * h, BELT_WIDTH, SURFACE_THICK, surf_y, surf)
+		for sgn: float in [-1.0, 1.0]:
+			_segment(root, side * r * sgn - out3 * h, side * r * sgn + out3 * h, RAIL_SIZE.x, RAIL_SIZE.y, rail_y, rail)
+		_legs(root, side, leg)
 	else:
-		# Einlauf-Hälfte (vom Rand bis zur Mitte) und Auslauf-Hälfte (von der Mitte zum Rand)
-		var half: float = cell_size * 0.5
-		var in3 := Vector3(in_dir.x, 0, in_dir.y)
-		var out3 := Vector3(dir.x, 0, dir.y)
-		_add_plate(root, Vector3(w, BELT_HEIGHT, half + w * 0.5), -in3 * (half - w * 0.5) * 0.5, in_dir, mat)
-		_add_plate(root, Vector3(w, BELT_HEIGHT, half + w * 0.5), out3 * (half - w * 0.5) * 0.5, dir, mat)
+		var w2: float = BELT_WIDTH * 0.5
+		# Band als L: Einlauf vom Rand bis über die Mitte, Auslauf von vor der Mitte bis zum Rand
+		_segment(root, -in3 * h, in3 * w2, BELT_WIDTH, SURFACE_THICK, surf_y, surf)
+		_segment(root, -out3 * w2, out3 * h, BELT_WIDTH, SURFACE_THICK, surf_y, surf)
+		# Aussen: Wange entlang des Einlaufs (Seite weg vom Auslauf) und quer an der Stirnseite
+		_segment(root, -out3 * r - in3 * h, -out3 * r + in3 * r, RAIL_SIZE.x, RAIL_SIZE.y, rail_y, rail)
+		_segment(root, in3 * r - out3 * r, in3 * r + out3 * h, RAIL_SIZE.x, RAIL_SIZE.y, rail_y, rail)
+		# Innen: kurze Wangen bis zur Innenecke
+		_segment(root, out3 * r - in3 * h, out3 * r - in3 * r, RAIL_SIZE.x, RAIL_SIZE.y, rail_y, rail)
+		_segment(root, -in3 * r + out3 * r, -in3 * r + out3 * h, RAIL_SIZE.x, RAIL_SIZE.y, rail_y, rail)
+		_legs(root, Vector3(dir.y, 0, -dir.x), leg)
 	var chevron := MeshInstance3D.new()
 	var cone := CylinderMesh.new()
 	cone.top_radius = 0.0
-	cone.bottom_radius = 0.45
-	cone.height = 0.8
+	cone.bottom_radius = 0.3
+	cone.height = 0.5
 	cone.radial_segments = 3
 	chevron.mesh = cone
 	chevron.material_override = ghost_mat if ghost_mat else _chevron_mat
 	chevron.rotation = Vector3(PI / 2.0, 0.0, 0.0)  # Spitze in Laufrichtung (+z lokal)
-	chevron.scale = Vector3(1.0, 1.0, 0.15)
-	chevron.position.y = BELT_HEIGHT + 0.02
+	chevron.scale = Vector3(1.0, 1.0, 0.1)
+	chevron.position.y = BELT_HEIGHT + 0.01
 	var holder := Node3D.new()
 	holder.rotation.y = atan2(float(dir.x), float(dir.y))
 	if in_dir != dir:
-		holder.position = Vector3(dir.x, 0, dir.y) * cell_size * 0.25
+		holder.position = out3 * cell_size * 0.25
 	holder.add_child(chevron)
 	root.add_child(holder)
 	return root
+
+
+## Kasten zwischen zwei Punkten am Boden (a, b), Breite quer dazu, Höhe, Mittelpunkt auf Höhe y.
+func _segment(parent: Node3D, a: Vector3, b: Vector3, width: float, height: float, y: float,
+		mat: StandardMaterial3D) -> void:
+	var d: Vector3 = b - a
+	var length: float = d.length()
+	var along_x: bool = absf(d.x) > absf(d.z)
+	var size := Vector3(length, height, width) if along_x else Vector3(width, height, length)
+	_add_box_to(parent, size, (a + b) * 0.5 + Vector3(0, y, 0), mat)
+
+
+## Zwei Stützbeine unter den Wangen in der Zellmitte, mit Querstrebe.
+func _legs(parent: Node3D, side: Vector3, mat: StandardMaterial3D) -> void:
+	var r: float = (FRAME_WIDTH - RAIL_SIZE.x) * 0.5
+	var leg_h: float = BELT_HEIGHT - 0.12
+	for sgn: float in [-1.0, 1.0]:
+		_add_box_to(parent, Vector3(LEG_SIZE, leg_h, LEG_SIZE), side * r * sgn + Vector3(0, leg_h * 0.5, 0), mat)
+	_segment(parent, -side * r, side * r, LEG_SIZE * 0.7, LEG_SIZE * 0.7, 0.2, mat)
 
 
 ## Verteiler: kleine Box auf einer Zelle mit Öffnungen auf allen vier Seiten,
@@ -314,10 +360,11 @@ func _make_splitter(cell: Vector2i, dir: Vector2i, ghost_mat: StandardMaterial3D
 	var body: StandardMaterial3D = ghost_mat if ghost_mat else _split_mat
 	var w: float = cell_size * 0.85  # Aussenmass der Box
 	var post: float = 0.3  # Eckpfosten
-	var open_h: float = 1.1  # Öffnung vom Boden bis hier
+	var open_h: float = 1.5  # Öffnung vom Boden bis hier (Ware bis 0.6 m hoch passt durch)
 	var roof: float = 0.35
-	# Band-Boden innen, damit die Ware sichtbar durchläuft
-	_add_box_to(root, Vector3(w, BELT_HEIGHT, w), Vector3(0, BELT_HEIGHT * 0.5, 0), ghost_mat if ghost_mat else _belt_mat)
+	# Band-Boden innen auf 0.7 m, damit die Ware sichtbar durchläuft
+	_add_box_to(root, Vector3(w - 0.02, BELT_HEIGHT, w - 0.02), Vector3(0, BELT_HEIGHT * 0.5, 0),
+			ghost_mat if ghost_mat else _belt_mat)
 	# Vier Eckpfosten und das Dach
 	for a: float in [-1.0, 1.0]:
 		for b: float in [-1.0, 1.0]:
@@ -383,17 +430,6 @@ func _make_multimesh(size: Vector3, mat: StandardMaterial3D) -> MultiMeshInstanc
 	mmi.multimesh = mm
 	add_child(mmi)
 	return mmi
-
-
-func _add_plate(parent: Node3D, size: Vector3, offset: Vector3, dir: Vector2i, mat: StandardMaterial3D) -> void:
-	var plate := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = size
-	plate.mesh = box
-	plate.material_override = mat
-	plate.rotation.y = atan2(float(dir.x), float(dir.y))
-	plate.position = offset + Vector3(0, BELT_HEIGHT * 0.5, 0)
-	parent.add_child(plate)
 
 
 func _draw_items() -> void:
