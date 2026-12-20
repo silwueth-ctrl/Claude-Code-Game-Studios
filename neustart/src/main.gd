@@ -1,5 +1,5 @@
 ## Einstieg der Grey-Box: baut Licht, Boden-Raster, Kamera, Bauen und Anzeigen auf.
-## Schritt 6: dazu Soll-/Ist-Durchsatz über jeder Maschine und jedem Ausgangs-Dock.
+## Schritt 7: Hochofen braucht Eisenerz und Kohle, dazu ein Kohle-Dock.
 extends Node3D
 
 ## Kantenlänge einer Rasterzelle in Metern (Konzept: 2 x 2 m).

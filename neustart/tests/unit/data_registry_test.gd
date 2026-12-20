@@ -28,3 +28,12 @@ func test_furnace_recipe() -> String:
 		if not r.products.has(id):
 			return "Rezept nutzt unbekanntes Produkt '%s'" % id
 	return ""
+
+
+func test_coal_dock_and_furnace_needs_coal() -> String:
+	var r := DataRegistry.new()
+	r.load_default()
+	if str(r.buildings.get("dock_in_kohle", {}).get("product", "")) != "kohle":
+		return "Kohle-Dock fehlt oder liefert keine Kohle"
+	var rec: Dictionary = r.buildings["hochofen"]["recipe"]
+	return "" if int(rec["in"].get("kohle", 0)) > 0 else "Hochofen braucht keine Kohle"

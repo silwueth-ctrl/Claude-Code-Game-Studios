@@ -1,11 +1,13 @@
 {
 	"_info": "Baubare Gebäude in Werkzeug-Reihenfolge (Taste 2, 3, 4 ...). size = [Breite, Tiefe] in Zellen. edge = muss am Grundstücksrand stehen. rate_per_min = Lieferrate eines Eingangs-Docks. recipe.in/out = Stück pro Durchgang, seconds = Dauer eines Durchgangs. buffer = Plätze pro Puffer.",
 	"buildings": [
-		{ "id": "dock_in", "name": "Eingangs-Dock", "kind": "dock_in", "size": [2, 2], "edge": true,
+		{ "id": "dock_in", "name": "Erz-Dock", "kind": "dock_in", "size": [2, 2], "edge": true,
 		  "product": "eisenerz", "rate_per_min": 30, "buffer": 10 },
+		{ "id": "dock_in_kohle", "name": "Kohle-Dock", "kind": "dock_in", "size": [2, 2], "edge": true,
+		  "product": "kohle", "rate_per_min": 30, "buffer": 10 },
 		{ "id": "dock_out", "name": "Ausgangs-Dock", "kind": "dock_out", "size": [2, 2], "edge": true,
 		  "buffer": 10 },
 		{ "id": "hochofen", "name": "Hochofen", "kind": "machine", "size": [3, 3],
-		  "recipe": { "in": { "eisenerz": 2 }, "out": { "eisen": 1 }, "seconds": 4 }, "buffer": 10 }
+		  "recipe": { "in": { "eisenerz": 2, "kohle": 1 }, "out": { "eisen": 1 }, "seconds": 4 }, "buffer": 10 }
 	]
 }

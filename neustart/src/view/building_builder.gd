@@ -205,8 +205,8 @@ func _update_labels() -> void:
 			var soll: float = sim.target_per_min(id)
 			var ratio: float = ist / soll if soll > 0.0 else 0.0
 			var product: String = data.product_name(m.recipe_out.keys()[0]) if not m.recipe_out.is_empty() else ""
-			l.text = "%s\n%s %.1f / %.0f pro Min  (%d %%)\n%s" % [name, product, ist, soll,
-					roundi(ratio * 100.0), _state_text(m)]
+			l.text = "%s\n%s %.1f / %.0f pro Min  (%d %%)\n%s\n%s" % [name, product, ist, soll,
+					roundi(ratio * 100.0), _state_text(m), _inputs_text(m)]
 			if not mode.is_edit or sim.time > 0.0:
 				l.modulate = _ratio_color(ratio)
 
@@ -220,6 +220,14 @@ func _state_text(m: SimMachine) -> String:
 			return "arbeitet %d %%" % int(m.progress_ratio() * 100.0)
 		_:
 			return "Ausgang voll"
+
+
+## Füllstand der Eingangspuffer, z.B. "Eisenerz 4/10 · Kohle 2/10".
+func _inputs_text(m: SimMachine) -> String:
+	var parts: PackedStringArray = []
+	for id: String in m.recipe_in:
+		parts.append("%s %d/%d" % [data.product_name(id), m.in_buffer[id], m.capacity])
+	return " · ".join(parts)
 
 
 ## Ampelfarbe zur Auslastung.
@@ -264,7 +272,18 @@ func _make_visual(def: Dictionary, rect: Rect2i, dir: Vector2i, ghost_mat: Stand
 		_add_box(root, Vector3(sx * 0.9, 1.6, sz * 0.9), Vector3(0, 0.8, 0),
 				m.call("dock_in" if is_input else "dock_out"))
 		_add_arrow(root, Vector2(dir) if is_input else -Vector2(dir), 1.7, m.call("arrow"))
+		# Würfel in der Farbe der Ware, damit man Erz- und Kohle-Dock unterscheiden kann
+		if is_input and data.products.has(str(def.get("product", ""))):
+			var pm: StandardMaterial3D = ghost_mat if ghost_mat else _product_mat(str(def["product"]))
+			_add_box(root, Vector3(0.9, 0.9, 0.9), Vector3(-dir.x, 0, -dir.y) * 0.9 + Vector3(0, 2.05, 0), pm)
 	return root
+
+
+func _product_mat(product_id: String) -> StandardMaterial3D:
+	var key: String = "p_" + product_id
+	if not _mats.has(key):
+		_mats[key] = _solid(data.products[product_id]["color"])
+	return _mats[key]
 
 
 func _add_box(parent: Node3D, size: Vector3, pos: Vector3, mat: StandardMaterial3D) -> void:
