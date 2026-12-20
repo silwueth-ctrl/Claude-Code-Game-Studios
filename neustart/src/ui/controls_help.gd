@@ -1,0 +1,38 @@
+## Kleiner Hilfe-Text oben links mit der Kamera-Steuerung. H blendet ihn aus und ein.
+class_name ControlsHelp
+extends CanvasLayer
+
+const HELP_TEXT: String = """Kamera
+Mausrad: zoomen
+Mitteltaste ziehen: drehen und neigen
+Rechtsklick ziehen: verschieben
+WASD / Pfeile: verschieben
+Q / E: drehen
+H: Hilfe aus/ein
+
+Bauen (nur im Edit-Modus)
+Tab: Edit / Live wechseln
+1 bis 5: Werkzeug wählen (siehe oben)
+Grundstück: Linksklick halten und ziehen (Esc bricht ab)
+Dock: Linksklick am Rand eines Grundstücks
+Maschine: Linksklick im Grundstück, R dreht
+Förderband: ziehen = Gerade, am Bandende ansetzen = Kurve
+   einzelner Klick baut ein Stück, R dreht es
+Rechtsklick oder Entf: abreissen (Gebäude zuerst, dann Grundstück)"""
+
+var _label: Label
+
+
+func _ready() -> void:
+	_label = Label.new()
+	_label.text = HELP_TEXT
+	_label.position = Vector2(16, 12)
+	_label.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+	_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
+	add_child(_label)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key != null and key.pressed and not key.echo and key.physical_keycode == KEY_H:
+		_label.visible = not _label.visible

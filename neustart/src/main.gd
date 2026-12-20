@@ -1,0 +1,110 @@
+## Einstieg der Grey-Box: baut Licht, Boden-Raster, Kamera, Bauen und Anzeigen auf.
+## Schritt 6: dazu Soll-/Ist-Durchsatz über jeder Maschine und jedem Ausgangs-Dock.
+extends Node3D
+
+## Kantenlänge einer Rasterzelle in Metern (Konzept: 2 x 2 m).
+const CELL_SIZE_M: float = 2.0
+## Anzahl Zellen pro Seite des sichtbaren Testareals.
+const AREA_CELLS: int = 100
+
+
+func _ready() -> void:
+	_add_environment()
+	_add_sun()
+
+	var grid := GridFloor.new()
+	grid.cell_size = CELL_SIZE_M
+	grid.cells_per_side = AREA_CELLS
+	add_child(grid)
+
+	var rig := CameraRig.new()
+	var half: float = CELL_SIZE_M * AREA_CELLS * 0.5
+	rig.bounds_min = Vector2(-half, -half)
+	rig.bounds_max = Vector2(half, half)
+	add_child(rig)
+
+	var catalog := PlotCatalog.new()
+	catalog.load_file()
+	var data := DataRegistry.new()
+	data.load_default()
+	var mode := ModeState.new()
+	add_child(mode)
+	var tools := ToolState.new()
+	tools.setup(data)
+	add_child(tools)
+	var belts := BeltSystem.new()
+	belts.load_text(FileAccess.get_file_as_string("res://data/belts.json"))
+	var building_grid := BuildingGrid.new()
+	var stats: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/stats.json"))
+	var stats_d: Dictionary = stats if stats is Dictionary else {}
+	var sim := Simulation.new()
+	sim.window_s = float(stats_d.get("window_seconds", 30.0))
+	sim.mode = mode
+	sim.buildings = building_grid
+	sim.belts = belts
+	add_child(sim)
+
+	var builder := PlotBuilder.new()
+	builder.cell_size = CELL_SIZE_M
+	builder.grid = PlotGrid.new(Rect2i(-AREA_CELLS / 2, -AREA_CELLS / 2, AREA_CELLS, AREA_CELLS))
+	builder.camera_rig = rig
+	builder.mode = mode
+	builder.catalog = catalog
+	builder.tools = tools
+	add_child(builder)
+
+	# Nach dem PlotBuilder eingefügt, damit es Klicks zuerst bekommt (Gebäude vor Grundstück abreissen).
+	var docks := BuildingBuilder.new()
+	docks.cell_size = CELL_SIZE_M
+	docks.data = data
+	docks.plots = builder.grid
+	docks.buildings = building_grid
+	docks.belts = belts
+	docks.sim = sim
+	docks.camera_rig = rig
+	docks.mode = mode
+	docks.tools = tools
+	docks.good_ratio = float(stats_d.get("good_ratio", 0.9))
+	docks.ok_ratio = float(stats_d.get("ok_ratio", 0.5))
+	add_child(docks)
+
+	var belt_builder := BeltBuilder.new()
+	belt_builder.cell_size = CELL_SIZE_M
+	belt_builder.data = data
+	belt_builder.plots = builder.grid
+	belt_builder.buildings = building_grid
+	belt_builder.belts = belts
+	belt_builder.camera_rig = rig
+	belt_builder.mode = mode
+	belt_builder.tools = tools
+	add_child(belt_builder)
+
+	builder.on_plot_removed = func(plot_id: int) -> void:
+		docks.remove_on_plot(plot_id)
+		belt_builder.remove_in_rect(builder.grid.get_rect(plot_id))
+
+	var banner := ModeBanner.new()
+	banner.mode = mode
+	banner.tools = tools
+	add_child(banner)
+	add_child(ControlsHelp.new())
+
+
+func _add_environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.11, 0.12, 0.14)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.75, 0.78, 0.82)
+	env.ambient_light_energy = 0.6
+	var world_env := WorldEnvironment.new()
+	world_env.environment = env
+	add_child(world_env)
+
+
+func _add_sun() -> void:
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-55.0, -35.0, 0.0)
+	sun.light_energy = 1.0
+	sun.shadow_enabled = true
+	add_child(sun)

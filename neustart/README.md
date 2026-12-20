@@ -1,0 +1,23 @@
+# Wirtschaftsspiel – Neustart
+
+Neuer, sauberer Godot-4.7.2-Projektordner für den Neustart. Das Konzept bleibt `design/CONCEPT.md`. Der alte Code im Repo bleibt als Archiv.
+
+## Öffnen und testen
+
+- In Godot 4.7.2 „Importieren“ und `neustart/project.godot` wählen, dann F5.
+- Tests: `godot --headless --path neustart -s res://tests/run_tests.gd`
+
+## Warum `.gdignore`?
+
+Die Datei sorgt dafür, dass das alte Projekt im Repo-Wurzelordner diesen Ordner ignoriert (sonst kollidieren Klassennamen). Öffnet man `neustart/` selbst als Projekt, funktioniert alles normal.
+
+## Stand (Grey-Box-Kern)
+
+1. Kamera und Raster
+2. Grundstücke frei als Rechteck aufziehen (4 bis 30 Zellen pro Seite)
+3. Docks (Eingang/Ausgang) am Grundstücksrand
+4. Hochofen (Eisenerz → Eisen)
+5. Förderbänder als Geraden, automatische Kurven
+6. Soll/Ist-Anzeige mit Ampel
+
+Nachweise (Screenshots): `production/qa/evidence/`

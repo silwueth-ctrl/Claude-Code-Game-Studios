@@ -1,0 +1,45 @@
+## Anzeige oben in der Mitte: welcher Modus aktiv ist.
+class_name ModeBanner
+extends CanvasLayer
+
+var mode: ModeState
+var tools: ToolState
+var _label: Label
+var _tool_label: Label
+
+
+func _ready() -> void:
+	_label = Label.new()
+	_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_label.position = Vector2(-200, 12)
+	_label.size = Vector2(400, 30)
+	_label.add_theme_font_size_override("font_size", 20)
+	_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
+	add_child(_label)
+	_tool_label = Label.new()
+	_tool_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_tool_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tool_label.position = Vector2(-400, 44)
+	_tool_label.size = Vector2(800, 24)
+	_tool_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
+	add_child(_tool_label)
+	mode.changed.connect(_refresh)
+	tools.changed.connect(func(_t: String) -> void: _refresh(mode.is_edit))
+	_refresh(mode.is_edit)
+
+
+func _refresh(is_edit: bool) -> void:
+	if is_edit:
+		_label.text = "EDIT-MODUS  (Zeit steht still)"
+		_label.add_theme_color_override("font_color", Color(0.95, 0.8, 0.3))
+	else:
+		_label.text = "LIVE-MODUS  (Zeit läuft)"
+		_label.add_theme_color_override("font_color", Color(0.35, 0.9, 0.55))
+	_tool_label.visible = is_edit
+	var parts: PackedStringArray = []
+	for i in tools.order.size():
+		var t: String = tools.order[i]
+		var name: String = "%d %s" % [i + 1, tools.names[t]]
+		parts.append("[ %s ]" % name if t == tools.current else name)
+	_tool_label.text = "Werkzeug:   " + "     ".join(parts)

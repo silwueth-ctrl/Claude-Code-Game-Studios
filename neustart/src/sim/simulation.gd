@@ -1,0 +1,130 @@
+## Lässt alle Sim-Objekte laufen, aber nur im Live-Modus. Im Edit-Modus steht die Zeit still.
+## Verbindet Gebäude und Bänder: Gebäude legen Ware auf das Band vor ihrem Ausgang,
+## Bänder liefern am Ende in den Eingang eines Gebäudes.
+## Misst ausserdem den Ist-Durchsatz jeder Maschine und jedes Ausgangs-Docks.
+class_name Simulation
+extends Node
+
+var mode: ModeState
+var buildings: BuildingGrid
+var belts: BeltSystem
+## Gebäude-id -> SimDock oder SimMachine (alles mit tick(dt))
+var objects: Dictionary = {}
+## Gleitendes Messfenster in Sekunden (aus data/stats.json).
+var window_s: float = 30.0
+## Vergangene Sim-Zeit in Sekunden (läuft nur im Live-Modus).
+var time: float = 0.0
+var _meters: Dictionary = {}  # Gebäude-id -> RateMeter
+
+
+func _physics_process(delta: float) -> void:
+	if mode.is_edit:
+		return
+	step(delta)
+
+
+## Ein Simulationsschritt (auch für Tests ohne Szene).
+func step(delta: float) -> void:
+	time += delta
+	for o: Variant in objects.values():
+		o.tick(delta)
+	belts.tick(delta, _sink)
+	_push_outputs()
+	_measure()
+
+
+## Ist-Durchsatz eines Gebäudes in Stück pro Minute (Maschine: Ausstoss, Ausgangs-Dock: Annahme).
+func rate_per_min(id: int) -> float:
+	return (_meters[id] as RateMeter).per_min(time) if _meters.has(id) else 0.0
+
+
+## Soll-Durchsatz in Stück pro Minute, wenn nie gewartet werden muss (nur Maschinen, sonst 0).
+func target_per_min(id: int) -> float:
+	var o: Variant = objects.get(id)
+	if o is SimMachine:
+		var m := o as SimMachine
+		var total: float = 0.0
+		for p: String in m.recipe_out:
+			total += m.target_per_min(p)
+		return total
+	return 0.0
+
+
+## Muss nach dem Entfernen eines Gebäudes gerufen werden, damit seine Messung verschwindet.
+func forget(id: int) -> void:
+	objects.erase(id)
+	_meters.erase(id)
+
+
+func _measure() -> void:
+	for id: int in objects:
+		var amount: float = _amount(objects[id])
+		if amount < 0.0:
+			continue
+		if not _meters.has(id):
+			_meters[id] = RateMeter.new(window_s, time, amount)
+		(_meters[id] as RateMeter).record(time, amount)
+
+
+## Gesamtmenge, deren Zuwachs gemessen wird. -1 = nicht messen.
+## Maschine: fertige Stück plus der Anteil des laufenden Durchgangs, damit die Menge gleichmässig wächst.
+## Ausgangs-Dock: angenommene Stück.
+func _amount(o: Variant) -> float:
+	if o is SimMachine:
+		var m := o as SimMachine
+		var per_cycle: float = 0.0
+		for p: String in m.recipe_out:
+			per_cycle += float(m.recipe_out[p])
+		return (m.cycles_done + m.progress_ratio()) * per_cycle
+	if o is SimDock and not (o as SimDock).is_input:
+		return float((o as SimDock).delivered)
+	return -1.0
+
+
+## Nimmt ein Gebäude an Zelle `target` ein Stück an, das sich in Richtung `move_dir` bewegt?
+## Hochofen: nur von hinten (Band läuft in seine Ausgangsrichtung). Ausgangs-Dock: nur von innen.
+func _sink(target: Vector2i, move_dir: Vector2i, product: String) -> bool:
+	var id: int = buildings.building_at(target)
+	if id < 0 or not objects.has(id):
+		return false
+	var dir: Vector2i = buildings.get_item(id)["dir"]
+	var o: Variant = objects[id]
+	if o is SimMachine:
+		return move_dir == dir and (o as SimMachine).accept(product)
+	if o is SimDock and not (o as SimDock).is_input:
+		return move_dir == -dir and (o as SimDock).accept_one()
+	return false
+
+
+## Jedes Gebäude mit fertiger Ware legt höchstens ein Stück pro Schritt auf ein freies Band vor seinem Ausgang.
+func _push_outputs() -> void:
+	for id: int in objects:
+		var o: Variant = objects[id]
+		var product: String = _ready_product(o)
+		if product.is_empty():
+			continue
+		var item: Dictionary = buildings.get_item(id)
+		var front: Vector2i = item["dir"]
+		for cell: Vector2i in BuildingGrid.side_cells(item["rect"], front):
+			# Das Band muss vom Gebäude weg führen, nicht hinein.
+			if belts.has_belt(cell) and belts.cells[cell]["dir"] != -front and belts.can_insert(cell):
+				if _take(o, product):
+					belts.insert(cell, product)
+				break
+
+
+func _ready_product(o: Variant) -> String:
+	if o is SimDock:
+		var d := o as SimDock
+		return d.product_id if d.is_input and d.buffer > 0 else ""
+	if o is SimMachine:
+		for p: String in (o as SimMachine).out_buffer:
+			if (o as SimMachine).out_buffer[p] > 0:
+				return p
+	return ""
+
+
+func _take(o: Variant, product: String) -> bool:
+	if o is SimDock:
+		return (o as SimDock).take_one()
+	return (o as SimMachine).take_output(product)
