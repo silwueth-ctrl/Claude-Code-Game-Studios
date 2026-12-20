@@ -27,5 +27,8 @@ Die Datei sorgt dafür, dass das alte Projekt im Repo-Wurzelordner diesen Ordner
 9. Verteiler (teilt ein Band auf, entscheidet in der Zellmitte)
 10. Speichern und Laden (Aufbau, Ware, Inhalt der Gebäude)
 11. Geld (Baukosten, Einkauf am Eingang, Verkauf am Ausgang, Kontostand)
+12. Unterhalt pro Gebäude und Band
+13. Paletten: Spawner für Erz- und Kohle-Paletten, Entpacker, Palettierer, Abgabe;
+    Verteiler als Box mit Streifenvorhang; Taste 0 für das zehnte Werkzeug
 
 Nachweise (Screenshots): `production/qa/evidence/`

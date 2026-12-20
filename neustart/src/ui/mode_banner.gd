@@ -20,9 +20,11 @@ func _ready() -> void:
 	# Werkzeugleiste unten über die ganze Breite, damit auch lange Namen mit Preisen Platz haben
 	_tool_label = Label.new()
 	_tool_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_tool_label.offset_top = -34.0
+	_tool_label.offset_top = -58.0
 	_tool_label.offset_bottom = -10.0
 	_tool_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tool_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_tool_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tool_label.add_theme_font_size_override("font_size", 15)
 	_tool_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
 	add_child(_tool_label)
@@ -42,6 +44,6 @@ func _refresh(is_edit: bool) -> void:
 	var parts: PackedStringArray = []
 	for i in tools.order.size():
 		var t: String = tools.order[i]
-		var name: String = "%d %s" % [i + 1, tools.names[t]]
+		var name: String = "%s %s" % [ToolState.key_label(i), tools.names[t]]
 		parts.append("[ %s ]" % name if t == tools.current else name)
 	_tool_label.text = "Werkzeug:   " + "    ".join(parts)

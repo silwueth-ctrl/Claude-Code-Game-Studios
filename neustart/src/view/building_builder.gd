@@ -1,4 +1,5 @@
-## Bauen, Drehen und Abreissen aller Gebäude (Werkzeug 2 und höher): Docks und Maschinen.
+## Bauen, Drehen und Abreissen aller Gebäude (Werkzeug 2 und höher): Spawner, Abgabe,
+## Entpacker, Palettierer und Maschinen.
 ## Docks müssen innen am Rand eines Grundstücks stehen und richten sich selbst aus.
 ## Maschinen stehen irgendwo im Grundstück und werden mit R gedreht.
 ## Pfeile zeigen, in welche Richtung die Ware fliesst.
@@ -40,6 +41,9 @@ func _ready() -> void:
 	_mats["port_in"] = _solid(Color(0.25, 0.55, 0.85))
 	_mats["port_out"] = _solid(Color(0.95, 0.6, 0.2))
 	_mats["arrow"] = _solid(Color(0.92, 0.92, 0.88))
+	_mats["wood"] = _solid(Color(0.78, 0.6, 0.38))
+	_mats["accent"] = _solid(Color(0.95, 0.75, 0.2))
+	_mats["belt_dark"] = _solid(Color(0.16, 0.17, 0.19))
 	mode.changed.connect(func(_e: bool) -> void: _clear_ghost())
 	tools.changed.connect(func(_t: String) -> void: _clear_ghost())
 
@@ -143,6 +147,12 @@ func add_building(type_id: String, rect: Rect2i, plot_id: int, dir: Vector2i) ->
 		"machine":
 			var rec: Dictionary = def.get("recipe", {"in": {}, "out": {}, "seconds": 1.0})
 			sim.objects[id] = SimMachine.new(rec["in"], rec["out"], rec["seconds"], int(def.get("buffer", 10)))
+		"unpacker":
+			sim.objects[id] = SimUnpacker.new(data.pallet_contents(), float(def.get("seconds", 2.0)),
+					int(def.get("buffer", 2)))
+		"palletizer":
+			sim.objects[id] = SimPalletizer.new(data.pallet_targets(), float(def.get("seconds", 2.0)),
+					int(def.get("buffer", 2)))
 	var v: Node3D = _make_visual(def, p["rect"], p["dir"], null)
 	add_child(v)
 	_visuals[id] = v
@@ -153,7 +163,7 @@ func add_building(type_id: String, rect: Rect2i, plot_id: int, dir: Vector2i) ->
 	label.font_size = 28
 	label.outline_size = 8
 	label.no_depth_test = true
-	label.position = _rect_center(p["rect"], 4.5 if def["kind"] != "machine" else 6.0)
+	label.position = _rect_center(p["rect"], 6.0 if def["kind"] == "machine" else 4.5)
 	add_child(label)
 	_labels[id] = label
 	return id
@@ -209,9 +219,29 @@ func _update_labels() -> void:
 		if o is SimDock:
 			var d := o as SimDock
 			if d.is_input:
-				l.text = "Eingang: %s\n%d / %d im Puffer" % [data.product_name(d.product_id), d.buffer, d.capacity]
+				l.text = "Spawner: %s\n%d / %d bereit" % [data.product_name(d.product_id), d.buffer, d.capacity]
 			else:
-				l.text = "Ausgang\n%d geliefert\n%.1f pro Min" % [d.delivered, sim.rate_per_min(id)]
+				l.text = "Abgabe\n%d abgegeben\n%.1f pro Min" % [d.delivered, sim.rate_per_min(id)]
+		elif o is SimUnpacker:
+			var u := o as SimUnpacker
+			var what: String = data.product_name(u.out_product) if not u.out_product.is_empty() else "Ware"
+			var st: String = u.state()
+			if st == SimUnpacker.STATE_WORKING:
+				st += " %d %%" % int(u.progress_ratio() * 100.0)
+			elif st == SimUnpacker.STATE_BLOCKED:
+				st = "gibt aus: noch %d %s" % [u.out_count, what]
+			l.text = "Entpacker\n%s %.1f pro Min\n%s\nPaletten im Eingang %d/%d" % [what,
+					sim.rate_per_min(id), st, u.queue.size(), u.capacity]
+		elif o is SimPalletizer:
+			var pz := o as SimPalletizer
+			var st2: String = pz.state()
+			if st2 == SimPalletizer.STATE_WAITING:
+				st2 = "sammelt %s %d/%d" % [data.product_name(pz.current), pz.collected, pz.needed()] \
+						if not pz.current.is_empty() else "wartet auf Ware"
+			elif st2 == SimPalletizer.STATE_WORKING:
+				st2 += " %d %%" % int(pz.progress_ratio() * 100.0)
+			l.text = "Palettierer\n%.1f Paletten pro Min\n%s\nfertig im Ausgang %d/%d" % [
+					sim.rate_per_min(id), st2, pz.out.size(), pz.capacity]
 		elif o is SimMachine:
 			var m := o as SimMachine
 			var name: String = data.buildings[buildings.get_item(id)["type"]]["name"]
@@ -287,6 +317,8 @@ func _make_visual(def: Dictionary, rect: Rect2i, dir: Vector2i, ghost_mat: Stand
 		_add_box(root, plate, fwd * depth + Vector3(0, 0.7, 0), m.call("port_out"))
 		_add_box(root, plate, -fwd * depth + Vector3(0, 0.7, 0), m.call("port_in"))
 		_add_arrow(root, Vector2(dir), 3.15, m.call("arrow"))
+	elif kind == "unpacker" or kind == "palletizer":
+		_make_packer(root, def, dir, sx, sz, ghost_mat)
 	else:
 		var is_input: bool = kind == "dock_in"
 		_add_box(root, Vector3(sx * 0.9, 1.6, sz * 0.9), Vector3(0, 0.8, 0),
@@ -294,9 +326,66 @@ func _make_visual(def: Dictionary, rect: Rect2i, dir: Vector2i, ghost_mat: Stand
 		_add_arrow(root, Vector2(dir) if is_input else -Vector2(dir), 1.7, m.call("arrow"))
 		# Würfel in der Farbe der Ware, damit man Erz- und Kohle-Dock unterscheiden kann
 		if is_input and data.products.has(str(def.get("product", ""))):
-			var pm: StandardMaterial3D = ghost_mat if ghost_mat else _product_mat(str(def["product"]))
-			_add_box(root, Vector3(0.9, 0.9, 0.9), Vector3(-dir.x, 0, -dir.y) * 0.9 + Vector3(0, 2.05, 0), pm)
+			var pid: String = str(def["product"])
+			var shown: String = str(data.products[pid].get("pallet_of", "")) if data.is_pallet(pid) else pid
+			var pm: StandardMaterial3D = ghost_mat if ghost_mat else _product_mat(shown if data.products.has(shown) else pid)
+			var top := Vector3(-dir.x, 0, -dir.y) * 0.9 + Vector3(0, 1.6, 0)
+			if data.is_pallet(pid):
+				_add_box(root, Vector3(1.2, 0.15, 1.2), top + Vector3(0, 0.075, 0), m.call("wood"))
+				_add_box(root, Vector3(1.0, 0.6, 1.0), top + Vector3(0, 0.45, 0), pm)
+			else:
+				_add_box(root, Vector3(0.9, 0.9, 0.9), top + Vector3(0, 0.45, 0), pm)
 	return root
+
+
+## Grey-Box für Entpacker (Kasten mit Greifarm) und Palettierer (Portal mit Schlitten über einer Palette).
+## Eingang blau hinten, Ausgang orange vorne, beide auf Anschlusshöhe 0.7 m.
+func _make_packer(root: Node3D, def: Dictionary, dir: Vector2i, sx: float, sz: float,
+		ghost_mat: StandardMaterial3D) -> void:
+	var m := func(key: String) -> StandardMaterial3D: return ghost_mat if ghost_mat else _mats[key]
+	var body: StandardMaterial3D = ghost_mat if ghost_mat else _machine_mat(def)
+	var fwd := Vector3(dir.x, 0, dir.y)
+	var side := Vector3(dir.y, 0, -dir.x)
+	var depth: float = (sx if dir.x != 0 else sz) * 0.45
+	var along := func(f: float, s: float, w: float) -> Vector3:
+		# Grösse eines Kastens: f entlang der Flussrichtung, s quer dazu, w = Höhe
+		return Vector3(absf(fwd.x) * f + absf(side.x) * s, w, absf(fwd.z) * f + absf(side.z) * s)
+	if def["kind"] == "unpacker":
+		# Tunnel-Kasten, darauf ein Greifarm, hinten eine wartende Palette
+		_add_box(root, along.call(sx * 0.55, sz * 0.8, 1.8), Vector3(0, 0.9, 0), body)
+		_add_box(root, along.call(sx * 0.4, sz * 0.5, 0.15), Vector3(0, 0.7, 0), m.call("belt_dark"))
+		_add_box(root, Vector3(0.5, 1.2, 0.5), side * 0.7 + Vector3(0, 2.4, 0), body)
+		var arm := MeshInstance3D.new()
+		var am := BoxMesh.new()
+		am.size = Vector3(0.35, 0.35, 1.8)
+		arm.mesh = am
+		arm.material_override = body
+		var holder := Node3D.new()
+		holder.position = side * 0.7 + Vector3(0, 3.0, 0)
+		holder.rotation.y = atan2(-fwd.x, -fwd.z)
+		arm.position = Vector3(0, -0.2, 0.7)
+		arm.rotation.x = 0.5
+		holder.add_child(arm)
+		root.add_child(holder)
+		_add_box(root, Vector3(0.3, 0.6, 0.3), side * 0.7 - fwd * 1.3 + Vector3(0, 2.2, 0), m.call("accent"))
+		_add_box(root, Vector3(1.2, 0.15, 1.2), -fwd * (depth - 0.4) + Vector3(0, 0.6, 0), m.call("wood"))
+	else:
+		# Portal aus vier Pfosten, oben ein gelber Schlitten, unten eine Palette mit Stapel
+		var h: float = 3.0
+		for a: float in [-1.0, 1.0]:
+			for b: float in [-1.0, 1.0]:
+				_add_box(root, Vector3(0.3, h, 0.3), fwd * a * sx * 0.32 + side * b * sz * 0.32 + Vector3(0, h * 0.5, 0), body)
+		for b: float in [-1.0, 1.0]:
+			_add_box(root, along.call(sx * 0.7, 0.3, 0.3), side * b * sz * 0.32 + Vector3(0, h, 0), body)
+		_add_box(root, along.call(0.8, sz * 0.7, 0.35), Vector3(0, h, 0), m.call("accent"))
+		_add_box(root, Vector3(0.25, 1.2, 0.25), Vector3(0, h - 0.7, 0), m.call("accent"))
+		_add_box(root, Vector3(1.2, 0.15, 1.2), Vector3(0, 0.6, 0), m.call("wood"))
+		_add_box(root, Vector3(1.0, 0.4, 1.0), Vector3(0, 0.88, 0), m.call("port_in"))
+		_add_box(root, Vector3(0.6, 1.2, 0.5), side * sz * 0.38 - fwd * 0.6 + Vector3(0, 0.6, 0), body)
+	var plate := Vector3(1.2, 1.2, 0.3) if dir.x == 0 else Vector3(0.3, 1.2, 1.2)
+	_add_box(root, plate, fwd * depth + Vector3(0, 0.7, 0), m.call("port_out"))
+	_add_box(root, plate, -fwd * depth + Vector3(0, 0.7, 0), m.call("port_in"))
+	_add_arrow(root, Vector2(dir), 3.6, m.call("arrow"))
 
 
 func _machine_mat(def: Dictionary) -> StandardMaterial3D:

@@ -1,5 +1,5 @@
 ## Einstieg der Grey-Box: baut Licht, Boden-Raster, Kamera, Bauen und Anzeigen auf.
-## Schritt 12: Laufende Kosten (Unterhalt pro Gebäude und Band).
+## Schritt 13: Paletten (Spawner, Entpacker, Palettierer, Abgabe) und Verteiler-Box.
 extends Node3D
 
 ## Kantenlänge einer Rasterzelle in Metern (Konzept: 2 x 2 m).

@@ -8,7 +8,7 @@ extends Node
 var mode: ModeState
 var buildings: BuildingGrid
 var belts: BeltSystem
-## Gebäude-id -> SimDock oder SimMachine (alles mit tick(dt))
+## Gebäude-id -> SimDock, SimMachine, SimUnpacker oder SimPalletizer (alles mit tick(dt))
 var objects: Dictionary = {}
 ## Gleitendes Messfenster in Sekunden (aus data/stats.json).
 var window_s: float = 30.0
@@ -78,6 +78,10 @@ func target_per_min(id: int) -> float:
 		for p: String in m.recipe_out:
 			total += m.target_per_min(p)
 		return total
+	if o is SimUnpacker:
+		return (o as SimUnpacker).target_per_min()
+	if o is SimPalletizer:
+		return (o as SimPalletizer).target_per_min()
 	return 0.0
 
 
@@ -109,19 +113,25 @@ func _amount(o: Variant) -> float:
 		return (m.cycles_done + m.progress_ratio()) * per_cycle
 	if o is SimDock and not (o as SimDock).is_input:
 		return float((o as SimDock).delivered)
+	if o is SimUnpacker:
+		return float((o as SimUnpacker).items_done)
+	if o is SimPalletizer:
+		var pz := o as SimPalletizer
+		return float(pz.pallets_done) + pz.progress_ratio()
 	return -1.0
 
 
 ## Nimmt ein Gebäude an Zelle `target` ein Stück an, das sich in Richtung `move_dir` bewegt?
-## Hochofen: nur von hinten (Band läuft in seine Ausgangsrichtung). Ausgangs-Dock: nur von innen.
+## Maschine, Entpacker, Palettierer: nur von hinten (Band läuft in ihre Ausgangsrichtung).
+## Abgabe (Ausgangs-Dock): nur von innen, nimmt alles an und verkauft es.
 func _sink(target: Vector2i, move_dir: Vector2i, product: String) -> bool:
 	var id: int = buildings.building_at(target)
 	if id < 0 or not objects.has(id):
 		return false
 	var dir: Vector2i = buildings.get_item(id)["dir"]
 	var o: Variant = objects[id]
-	if o is SimMachine:
-		return move_dir == dir and (o as SimMachine).accept(product)
+	if o is SimMachine or o is SimUnpacker or o is SimPalletizer:
+		return move_dir == dir and o.accept(product)
 	if o is SimDock and not (o as SimDock).is_input:
 		if move_dir == -dir and (o as SimDock).accept_one():
 			if economy != null:
@@ -156,10 +166,12 @@ func _ready_product(o: Variant) -> String:
 		for p: String in (o as SimMachine).out_buffer:
 			if (o as SimMachine).out_buffer[p] > 0:
 				return p
+	if o is SimUnpacker or o is SimPalletizer:
+		return o.ready_product()
 	return ""
 
 
 func _take(o: Variant, product: String) -> bool:
 	if o is SimDock:
 		return (o as SimDock).take_one()
-	return (o as SimMachine).take_output(product)
+	return o.take_output(product)

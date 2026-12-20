@@ -12,18 +12,20 @@ H: Hilfe aus/ein
 
 Bauen (nur im Edit-Modus)
 Tab: Edit / Live wechseln
-1 bis 8: Werkzeug wählen (Leiste unten)
+1 bis 9 und 0: Werkzeug wählen (Leiste unten)
 Grundstück: Linksklick halten und ziehen (Esc bricht ab)
-Dock (Erz, Kohle, Ausgang): Linksklick am Rand eines Grundstücks
-Maschine: Linksklick im Grundstück, R dreht
+Spawner (Erz-/Kohle-Paletten) und Abgabe: Linksklick am Rand eines Grundstücks
+Entpacker, Palettierer, Maschinen: Linksklick im Grundstück, R dreht
+   Entpacker: Palette hinten rein, Ware vorne raus
+   Palettierer: Ware hinten rein (10 gleiche = 1 Palette), Palette vorne raus
 Förderband: ziehen = Gerade, am Bandende ansetzen = Kurve
    einzelner Klick baut ein Stück, R dreht es
-Verteiler: Klick auf ein Band, teilt die Ware nach vorne, links, rechts auf
+Verteiler (Box mit Vorhängen): Klick auf ein Band, teilt nach vorne, links, rechts auf
 Rechtsklick oder Entf: abreissen (Gebäude zuerst, dann Grundstück)
 
 Geld
 Bauen kostet Geld (Preise in der Werkzeugleiste), Abreissen gibt es zurück
-Eingangs-Docks kaufen Rohstoffe ein, das Ausgangs-Dock verkauft
+Spawner kaufen Paletten ein, die Abgabe verkauft alles (auch Paletten)
 Gebäude und Bänder kosten Unterhalt pro Minute (nur im Live-Modus)
 Rot = zu wenig Geld. Im Minus läuft alles weiter, nur bauen geht nicht
 
