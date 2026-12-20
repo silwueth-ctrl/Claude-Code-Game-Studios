@@ -12,7 +12,7 @@ H: Hilfe aus/ein
 
 Bauen (nur im Edit-Modus)
 Tab: Edit / Live wechseln
-1 bis 6: Werkzeug wählen (siehe oben)
+1 bis 7: Werkzeug wählen (siehe oben)
 Grundstück: Linksklick halten und ziehen (Esc bricht ab)
 Dock (Erz, Kohle, Ausgang): Linksklick am Rand eines Grundstücks
 Maschine: Linksklick im Grundstück, R dreht

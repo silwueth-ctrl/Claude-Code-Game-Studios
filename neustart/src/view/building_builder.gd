@@ -249,17 +249,23 @@ func _make_visual(def: Dictionary, rect: Rect2i, dir: Vector2i, ghost_mat: Stand
 	var m := func(key: String) -> StandardMaterial3D: return ghost_mat if ghost_mat else _mats[key]
 
 	if kind == "machine":
-		_add_box(root, Vector3(sx * 0.9, 3.0, sz * 0.9), Vector3(0, 1.5, 0), m.call("machine"))
-		# Kamin, damit man den Hochofen erkennt
-		var chimney := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.5
-		cyl.bottom_radius = 0.7
-		cyl.height = 2.5
-		chimney.mesh = cyl
-		chimney.material_override = m.call("machine")
-		chimney.position = Vector3(-Vector2(dir).x, 0, -Vector2(dir).y) * minf(sx, sz) * 0.2 + Vector3(0, 4.2, 0)
-		root.add_child(chimney)
+		var body: StandardMaterial3D = ghost_mat if ghost_mat else _machine_mat(def)
+		_add_box(root, Vector3(sx * 0.9, 3.0, sz * 0.9), Vector3(0, 1.5, 0), body)
+		# Kamine aus den Daten, damit man die Maschinen auseinanderhält (Hochofen 1, Stahlwerk 2)
+		var count: int = int(def.get("chimneys", 1))
+		var back := Vector3(-dir.x, 0, -dir.y) * minf(sx, sz) * 0.2
+		var side := Vector3(dir.y, 0, -dir.x) * minf(sx, sz) * 0.22
+		for i in count:
+			var chimney := MeshInstance3D.new()
+			var cyl := CylinderMesh.new()
+			cyl.top_radius = 0.5 if count == 1 else 0.35
+			cyl.bottom_radius = 0.7 if count == 1 else 0.5
+			cyl.height = 2.5
+			chimney.mesh = cyl
+			chimney.material_override = body
+			var offset: float = 0.0 if count == 1 else (float(i) / float(count - 1) * 2.0 - 1.0)
+			chimney.position = back + side * offset + Vector3(0, 4.2, 0)
+			root.add_child(chimney)
 		# Anschlüsse: blau hinten = Eingang, orange vorne = Ausgang
 		var depth: float = (sx if dir.x != 0 else sz) * 0.45
 		var fwd := Vector3(dir.x, 0, dir.y)
@@ -277,6 +283,13 @@ func _make_visual(def: Dictionary, rect: Rect2i, dir: Vector2i, ghost_mat: Stand
 			var pm: StandardMaterial3D = ghost_mat if ghost_mat else _product_mat(str(def["product"]))
 			_add_box(root, Vector3(0.9, 0.9, 0.9), Vector3(-dir.x, 0, -dir.y) * 0.9 + Vector3(0, 2.05, 0), pm)
 	return root
+
+
+func _machine_mat(def: Dictionary) -> StandardMaterial3D:
+	var key: String = "m_" + str(def["id"])
+	if not _mats.has(key):
+		_mats[key] = _solid(Color.from_string(str(def.get("color", "")), (_mats["machine"] as StandardMaterial3D).albedo_color))
+	return _mats[key]
 
 
 func _product_mat(product_id: String) -> StandardMaterial3D:

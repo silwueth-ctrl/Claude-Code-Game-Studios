@@ -125,3 +125,40 @@ func test_furnace_without_coal_waits_for_coal() -> String:
 	if cycles != 0:
 		return "Ofen hat ohne Kohle %d mal gearbeitet" % cycles
 	return "" if waiting == "kohle" else "sollte auf Kohle warten, wartet auf '%s'" % waiting
+
+
+## Zweistufige Kette: Erz + Kohle -> Hochofen -> Eisen + Kohle -> Stahlwerk -> Stahl -> Ausgang.
+func test_two_stage_chain_delivers_steel() -> String:
+	var bg := BuildingGrid.new()
+	var sim := Simulation.new()
+	sim.buildings = bg
+	sim.belts = BeltSystem.new()
+	var e := Vector2i(1, 0)
+	sim.objects[bg.add("dock_in", Rect2i(0, 2, 2, 2), 1, e)] = SimDock.new(true, "eisenerz", 30.0, 10)
+	sim.objects[bg.add("dock_in_kohle", Rect2i(0, 4, 2, 2), 1, e)] = SimDock.new(true, "kohle", 30.0, 10)
+	sim.objects[bg.add("hochofen", Rect2i(6, 2, 3, 3), 1, e)] = SimMachine.new({"eisenerz": 2, "kohle": 1}, {"eisen": 1}, 4.0, 10)
+	# zweites Kohle-Dock am Nordrand, Band läuft am Ofen vorbei zum Stahlwerk
+	sim.objects[bg.add("dock_in_kohle", Rect2i(10, 0, 2, 2), 1, Vector2i(0, 1))] = SimDock.new(true, "kohle", 30.0, 10)
+	var mill: int = bg.add("stahlwerk", Rect2i(13, 2, 3, 3), 1, e)
+	sim.objects[mill] = SimMachine.new({"eisen": 1, "kohle": 1}, {"stahl": 1}, 4.0, 10)
+	var dout: int = bg.add("dock_out", Rect2i(20, 2, 2, 2), 1, Vector2i(-1, 0))
+	sim.objects[dout] = SimDock.new(false, "", 0.0, 10)
+	for x in range(2, 6):
+		sim.belts.set_belt(Vector2i(x, 2), e)
+		sim.belts.set_belt(Vector2i(x, 4), e)
+	for x in range(9, 13):
+		sim.belts.set_belt(Vector2i(x, 4), e)  # Eisen in die untere Zelle des Stahlwerks
+	sim.belts.set_belt(Vector2i(10, 2), Vector2i(0, 1))  # Kohle runter ...
+	sim.belts.set_belt(Vector2i(10, 3), e)  # ... und nach rechts in die mittlere Zelle
+	for x in range(11, 13):
+		sim.belts.set_belt(Vector2i(x, 3), e)
+	for x in range(16, 20):
+		sim.belts.set_belt(Vector2i(x, 3), e)
+	for i in 1800:  # 180 s
+		sim.step(0.1)
+	var ist: float = sim.rate_per_min(mill)
+	var steel: int = (sim.objects[dout] as SimDock).delivered
+	sim.free()
+	if absf(ist - 15.0) > 2.5:
+		return "Stahlwerk sollte nahe 15 pro Min sein, war %.1f" % ist
+	return "" if steel >= 20 else "nur %d Stahl geliefert" % steel

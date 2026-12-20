@@ -37,3 +37,14 @@ func test_coal_dock_and_furnace_needs_coal() -> String:
 		return "Kohle-Dock fehlt oder liefert keine Kohle"
 	var rec: Dictionary = r.buildings["hochofen"]["recipe"]
 	return "" if int(rec["in"].get("kohle", 0)) > 0 else "Hochofen braucht keine Kohle"
+
+
+func test_steel_mill_uses_iron_and_coal() -> String:
+	var r := DataRegistry.new()
+	r.load_default()
+	var rec: Dictionary = r.buildings.get("stahlwerk", {}).get("recipe", {})
+	if rec.is_empty():
+		return "Stahlwerk fehlt"
+	if not (rec["in"].has("eisen") and rec["in"].has("kohle") and rec["out"].has("stahl")):
+		return "Stahlwerk-Rezept sollte Eisen + Kohle -> Stahl sein"
+	return "" if r.products.has("stahl") else "Produkt Stahl fehlt"
