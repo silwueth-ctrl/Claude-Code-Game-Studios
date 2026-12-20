@@ -1,4 +1,5 @@
-## Anzeige oben rechts: Kontostand und Gewinn pro Minute (Verkauf minus Einkauf, ohne Baukosten).
+## Anzeige oben rechts: Kontostand, Gewinn pro Minute (Verkauf minus Einkauf und Unterhalt,
+## ohne Baukosten) und die laufenden Kosten.
 ## Der Gewinn wird nur alle paar Sekunden neu berechnet und gerundet, damit er nicht herumspringt.
 class_name MoneyHud
 extends CanvasLayer
@@ -7,6 +8,7 @@ var economy: Economy
 var sim: Simulation
 var _balance: Label
 var _profit: Label
+var _upkeep: Label
 var _profit_value: float = 0.0
 var _profit_timer: float = 0.0
 
@@ -21,6 +23,9 @@ func _ready() -> void:
 	_profit = _make_label(16)
 	box.add_child(_balance)
 	box.add_child(_profit)
+	_upkeep = _make_label(14)
+	_upkeep.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
+	box.add_child(_upkeep)
 
 
 func _process(delta: float) -> void:
@@ -31,6 +36,7 @@ func _process(delta: float) -> void:
 	if _profit_timer <= 0.0:
 		_profit_timer = economy.profit_display_s
 		_profit_value = economy.round_profit(sim.profit_per_min())
+	_upkeep.text = "Unterhalt: %s pro Min" % economy.format(sim.upkeep_total_per_min())
 	var p: float = _profit_value
 	_profit.text = "Gewinn: %s%s pro Min" % ["+" if p >= 0.5 else "", economy.format(p)]
 	_profit.add_theme_color_override("font_color",

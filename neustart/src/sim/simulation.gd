@@ -18,6 +18,8 @@ var _meters: Dictionary = {}  # Gebäude-id -> RateMeter
 ## Geld: Verkauf am Ausgang, Einkauf am Eingang. Darf null sein (Tests ohne Geld).
 var economy: Economy
 var _profit_meter: RateMeter
+## Gebäudetyp -> Unterhalt pro Minute (aus data/buildings.json).
+var upkeep_per_min: Dictionary = {}
 
 
 func _physics_process(delta: float) -> void:
@@ -40,12 +42,24 @@ func step(delta: float) -> void:
 	_push_outputs()
 	_measure()
 	if economy != null:
+		economy.pay_upkeep(upkeep_total_per_min() * delta / 60.0)
 		if _profit_meter == null:
 			_profit_meter = RateMeter.new(economy.profit_window_s, time, economy.operating_total)
+			_profit_meter.allow_negative = true
 		_profit_meter.record(time, economy.operating_total)
 
 
-## Gewinn aus Verkauf minus Einkauf pro Minute (ohne Baukosten).
+## Summe aller laufenden Kosten pro Minute: Gebäude plus Bänder.
+func upkeep_total_per_min() -> float:
+	var total: float = 0.0
+	for id: int in objects:
+		total += float(upkeep_per_min.get(buildings.get_item(id).get("type", ""), 0.0))
+	if economy != null:
+		total += belts.cells.size() * economy.belt_upkeep_per_min
+	return total
+
+
+## Gewinn aus Verkauf minus Einkauf und Unterhalt pro Minute (ohne Baukosten).
 func profit_per_min() -> float:
 	return _profit_meter.per_min(time) if _profit_meter != null else 0.0
 

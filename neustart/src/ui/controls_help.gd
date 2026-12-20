@@ -24,6 +24,7 @@ Rechtsklick oder Entf: abreissen (Gebäude zuerst, dann Grundstück)
 Geld
 Bauen kostet Geld (Preise in der Werkzeugleiste), Abreissen gibt es zurück
 Eingangs-Docks kaufen Rohstoffe ein, das Ausgangs-Dock verkauft
+Gebäude und Bänder kosten Unterhalt pro Minute (nur im Live-Modus)
 Rot = zu wenig Geld. Im Minus läuft alles weiter, nur bauen geht nicht
 
 Spielstand

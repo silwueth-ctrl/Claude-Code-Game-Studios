@@ -44,6 +44,7 @@ func load_buildings_text(text: String) -> bool:
 			b["size"] = Vector2i(int(e["size"][0]), int(e["size"][1]))
 			b["edge"] = bool(e.get("edge", false))
 			b["cost"] = float(e.get("cost", 0.0))
+			b["upkeep_per_min"] = float(e.get("upkeep_per_min", 0.0))
 			var recipe: Variant = e.get("recipe")
 			if recipe is Dictionary:
 				b["recipe"] = {"in": _counts(recipe.get("in", {})), "out": _counts(recipe.get("out", {})),

@@ -1,5 +1,5 @@
 ## Einstieg der Grey-Box: baut Licht, Boden-Raster, Kamera, Bauen und Anzeigen auf.
-## Schritt 11: Geld (Baukosten, Einkauf am Eingang, Verkauf am Ausgang).
+## Schritt 12: Laufende Kosten (Unterhalt pro Gebäude und Band).
 extends Node3D
 
 ## Kantenlänge einer Rasterzelle in Metern (Konzept: 2 x 2 m).
@@ -50,6 +50,8 @@ func _ready() -> void:
 	sim.buildings = building_grid
 	sim.belts = belts
 	sim.economy = economy
+	for id: String in data.buildings:
+		sim.upkeep_per_min[id] = data.buildings[id]["upkeep_per_min"]
 	add_child(sim)
 
 	var builder := PlotBuilder.new()

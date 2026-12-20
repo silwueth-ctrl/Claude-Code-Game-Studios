@@ -12,12 +12,13 @@ var refund_ratio: float = 1.0
 var plot_cost_per_cell: float = 2.0
 var belt_cost: float = 10.0
 var splitter_cost: float = 50.0
+var belt_upkeep_per_min: float = 0.1
 var profit_window_s: float = 60.0
 ## Gewinnanzeige: so oft neu berechnen und auf diesen Schritt runden (ruhige Anzeige).
 var profit_display_s: float = 5.0
 var profit_display_step: float = 5.0
 var balance: float = 0.0
-## Summe aus Verkäufen minus Einkäufen seit Spielbeginn (für "Gewinn pro Minute").
+## Summe aus Verkäufen minus Einkäufen und Unterhalt seit Spielbeginn (für "Gewinn pro Minute").
 var operating_total: float = 0.0
 ## Produkt-id -> Verkaufspreis bzw. Einkaufspreis
 var sell_prices: Dictionary = {}
@@ -34,6 +35,7 @@ func setup(text: String, data: DataRegistry) -> void:
 		plot_cost_per_cell = float(d.get("plot_cost_per_cell", plot_cost_per_cell))
 		belt_cost = float(d.get("belt_cost", belt_cost))
 		splitter_cost = float(d.get("splitter_cost", splitter_cost))
+		belt_upkeep_per_min = maxf(float(d.get("belt_upkeep_per_min", belt_upkeep_per_min)), 0.0)
 		profit_window_s = maxf(float(d.get("profit_window_seconds", profit_window_s)), 1.0)
 		profit_display_s = maxf(float(d.get("profit_display_seconds", profit_display_s)), 0.0)
 		profit_display_step = maxf(float(d.get("profit_display_step", profit_display_step)), 1.0)
@@ -77,6 +79,14 @@ func pay_build(cost: float) -> bool:
 func refund_build(cost: float) -> void:
 	if cost > 0.0:
 		set_balance(balance + cost * refund_ratio)
+
+
+## Laufende Kosten (Unterhalt) für einen Zeitabschnitt. Zählt im Gewinn mit.
+func pay_upkeep(amount: float) -> void:
+	if amount <= 0.0:
+		return
+	operating_total -= amount
+	set_balance(balance - amount)
 
 
 ## Ein Stück wurde am Ausgang angenommen.

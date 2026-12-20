@@ -81,3 +81,27 @@ func test_profit_display_is_rounded() -> String:
 	if e.round_profit(283.0) != 285.0 or e.round_profit(281.0) != 280.0:
 		return "Rundung falsch: %.0f / %.0f" % [e.round_profit(283.0), e.round_profit(281.0)]
 	return ""
+
+
+func test_upkeep_costs_money_even_when_idle() -> String:
+	var bg := BuildingGrid.new()
+	var sim := Simulation.new()
+	sim.buildings = bg
+	sim.belts = BeltSystem.new()
+	var e := _eco(1000.0)
+	e.belt_upkeep_per_min = 1.0
+	sim.economy = e
+	sim.upkeep_per_min = {"hochofen": 30.0}
+	sim.objects[bg.add("hochofen", Rect2i(0, 0, 3, 3), 1, Vector2i(1, 0))] = SimMachine.new({"eisenerz": 2}, {"eisen": 1}, 4.0, 10)
+	sim.belts.set_belt(Vector2i(5, 5), Vector2i(1, 0))
+	sim.belts.set_belt(Vector2i(6, 5), Vector2i(1, 0))
+	if not is_equal_approx(sim.upkeep_total_per_min(), 32.0):
+		return "Unterhalt sollte 32 pro Min sein, war %.1f" % sim.upkeep_total_per_min()
+	for i in 600:  # 60 s, Ofen wartet die ganze Zeit
+		sim.step(0.1)
+	var bal: float = e.balance
+	var profit: float = sim.profit_per_min()
+	sim.free()
+	if absf(bal - 968.0) > 0.5:
+		return "nach 1 Min sollte das Konto 968 sein, ist %.1f" % bal
+	return "" if absf(profit + 32.0) < 1.0 else "Gewinn sollte -32 pro Min sein, war %.1f" % profit

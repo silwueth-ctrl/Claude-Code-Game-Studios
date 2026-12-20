@@ -8,6 +8,8 @@
 class_name RateMeter
 extends RefCounted
 
+## true: die Menge darf auch sinken (z.B. Gewinn mit Verlust), sonst zählt nur Zuwachs.
+var allow_negative: bool = false
 var window_s: float
 var _samples: Array[Vector2] = []  # (Zeit, Menge), Zeit aufsteigend
 var _start: float
@@ -35,7 +37,8 @@ func per_min(now: float) -> float:
 	if span < 1.0:
 		return 0.0
 	var latest: float = _samples[_samples.size() - 1].y
-	return maxf(latest - _value_at(from), 0.0) * 60.0 / span
+	var diff: float = latest - _value_at(from)
+	return (diff if allow_negative else maxf(diff, 0.0)) * 60.0 / span
 
 
 ## Menge zu einem Zeitpunkt, linear zwischen den Messpunkten.
