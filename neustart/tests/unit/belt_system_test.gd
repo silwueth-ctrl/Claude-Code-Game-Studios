@@ -159,3 +159,16 @@ func test_splitter_never_sends_back() -> String:
 		if o == Vector2i(-1, 0):
 			return "Verteiler gibt nach hinten aus"
 	return "" if b.splitter_outputs(Vector2i(0, 0)).size() == 3 else "sollte 3 Ausgänge haben"
+
+
+func test_splitter_decides_in_the_middle() -> String:
+	var b := BeltSystem.new()
+	b.set_splitter(Vector2i(0, 0), Vector2i(1, 0))
+	b.set_belt(Vector2i(0, -1), Vector2i(0, -1))  # nur links ein Band
+	b.insert(Vector2i(0, 0), "kohle")
+	for i in 4:  # 0.4 s bei 1.5 Zellen/s -> t = 0.6
+		b.tick(0.1, Callable())
+	var it: Dictionary = b.cells[Vector2i(0, 0)]["items"][0]
+	if not it.has("o"):
+		return "nach der Mitte sollte der Ausgang feststehen"
+	return "" if it["o"] == Vector2i(0, -1) else "sollte zum freien Band links abbiegen, war %s" % it["o"]

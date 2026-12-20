@@ -262,16 +262,16 @@ func _make_belt(cell: Vector2i, dir: Vector2i, ghost_mat: StandardMaterial3D,
 	return root
 
 
-## Grey-Box-Verteiler: lila Kasten mit drei Pfeilen (vorne, links, rechts).
+## Grey-Box-Verteiler: flache lila Platte mit drei Pfeilen (vorne, links, rechts).
 func _make_splitter(cell: Vector2i, dir: Vector2i, ghost_mat: StandardMaterial3D) -> Node3D:
 	var root := Node3D.new()
 	root.position = _cell_center(cell, 0.0)
 	var box := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(cell_size * 0.85, BELT_HEIGHT * 1.6, cell_size * 0.85)
+	bm.size = Vector3(cell_size * 0.85, BELT_HEIGHT, cell_size * 0.85)
 	box.mesh = bm
 	box.material_override = ghost_mat if ghost_mat else _split_mat
-	box.position.y = BELT_HEIGHT * 0.8
+	box.position.y = BELT_HEIGHT * 0.5
 	root.add_child(box)
 	for o: Vector2i in [dir, Vector2i(dir.y, -dir.x), Vector2i(-dir.y, dir.x)]:
 		var chevron := MeshInstance3D.new()
@@ -284,7 +284,7 @@ func _make_splitter(cell: Vector2i, dir: Vector2i, ghost_mat: StandardMaterial3D
 		chevron.material_override = ghost_mat if ghost_mat else _chevron_mat
 		chevron.rotation = Vector3(PI / 2.0, 0.0, 0.0)
 		chevron.scale = Vector3(1.0, 1.0, 0.15)
-		chevron.position = Vector3(0, BELT_HEIGHT * 1.6 + 0.02, cell_size * 0.25)
+		chevron.position = Vector3(0, BELT_HEIGHT + 0.02, cell_size * 0.3)
 		var holder := Node3D.new()
 		holder.rotation.y = atan2(float(o.x), float(o.y))
 		holder.add_child(chevron)
@@ -314,7 +314,9 @@ func _draw_items() -> void:
 		for it: Dictionary in belt["items"]:
 			# Erste Hälfte in Einlaufrichtung zur Mitte, zweite Hälfte in Laufrichtung hinaus
 			var t: float = float(it["t"])
-			var offset: Vector2 = (in_dir * (t - 0.5) if t < 0.5 else dir * (t - 0.5)) * cell_size
+			# Verteiler: ab der Mitte in den gewählten Ausgang
+			var out_dir: Vector2 = Vector2(it["o"] as Vector2i) if it.has("o") else dir
+			var offset: Vector2 = (in_dir * (t - 0.5) if t < 0.5 else out_dir * (t - 0.5)) * cell_size
 			var pos := _cell_center(cell, BELT_HEIGHT + ITEM_SIZE * 0.5) + Vector3(offset.x, 0.0, offset.y)
 			mm.set_instance_transform(i, Transform3D(Basis(), pos))
 			mm.set_instance_color(i, data.products.get(it["p"], {}).get("color", Color.GRAY))

@@ -149,7 +149,11 @@ func tick(dt: float, sink: Callable) -> void:
 		for i in items.size():
 			var it: Dictionary = items[i]
 			var limit: float = 1.0 if i == 0 else (items[i - 1] as Dictionary)["t"] - spacing
-			it["t"] = minf(float(it["t"]) + step, maxf(limit, float(it["t"])))
+			var before: float = float(it["t"])
+			it["t"] = minf(before + step, maxf(limit, before))
+			# Verteiler: in der Zellmitte entscheiden, wohin das Stück abbiegt
+			if belt.get("split", false) and not it.has("o") and float(it["t"]) >= 0.5:
+				it["o"] = _choose_output(cell, belt)
 		if items.is_empty() or (items[0] as Dictionary)["t"] < 1.0:
 			continue
 		if belt.get("split", false):
@@ -165,26 +169,61 @@ func tick(dt: float, sink: Callable) -> void:
 		if not from_items.is_empty() and can_insert(tr[1]):
 			var it: Dictionary = from_items.pop_front()
 			it["t"] = 0.0
+			it.erase("o")
 			(cells[tr[1]]["items"] as Array).append(it)
 
 
-## Verteiler: der Reihe nach den nächsten Ausgang versuchen, der gerade Platz hat.
-## Ein Band zählt als Ausgang, wenn es nicht in den Verteiler zurück zeigt.
+## Verteiler, Stück am Zellende: zuerst den in der Mitte gewählten Ausgang versuchen.
+## Ist der inzwischen voll, wird der nächste freie gesucht.
 func _split_step(cell: Vector2i, belt: Dictionary, transfers: Array, sink: Callable) -> void:
+	var front: Dictionary = belt["items"][0]
 	var outs: Array[Vector2i] = splitter_outputs(cell)
-	var product: String = (belt["items"][0] as Dictionary)["p"]
+	var first: int = outs.find(front.get("o", Vector2i.ZERO))
+	if first < 0:
+		first = int(belt["next"]) % outs.size()
 	for k in outs.size():
-		var idx: int = (int(belt["next"]) + k) % outs.size()
-		var o: Vector2i = outs[idx]
-		var target: Vector2i = cell + o
-		var ok: bool = false
-		if cells.has(target):
-			if cells[target]["dir"] != -o and can_insert(target):
-				transfers.append([cell, target])
-				ok = true
-		elif sink.is_valid() and sink.call(target, o, product):
-			(belt["items"] as Array).pop_front()
-			ok = true
-		if ok:
-			belt["next"] = (idx + 1) % outs.size()
+		var o: Vector2i = outs[(first + k) % outs.size()]
+		if _try_output(cell, o, front["p"], transfers, sink):
+			front["o"] = o
 			return
+
+
+## Wählt für ein Stück in der Mitte den nächsten Ausgang der Reihe nach, der gerade Platz hat.
+## Hat keiner Platz, nimmt es trotzdem den nächsten und wartet dort.
+func _choose_output(cell: Vector2i, belt: Dictionary) -> Vector2i:
+	var outs: Array[Vector2i] = splitter_outputs(cell)
+	# Bänder, die vom Verteiler weg führen. Nur wenn es keine gibt, zählt die leere Seite
+	# (dort könnte ein Gebäude die Ware annehmen).
+	var usable: Array[Vector2i] = []
+	for o: Vector2i in outs:
+		var target: Vector2i = cell + o
+		if cells.has(target) and cells[target]["dir"] != -o:
+			usable.append(o)
+	if usable.is_empty():
+		for o: Vector2i in outs:
+			if not cells.has(cell + o):
+				usable.append(o)
+	if usable.is_empty():
+		return outs[0]
+	for k in usable.size():
+		var idx: int = (int(belt["next"]) + k) % usable.size()
+		var target: Vector2i = cell + usable[idx]
+		if not cells.has(target) or can_insert(target):
+			belt["next"] = idx + 1
+			return usable[idx]
+	var fallback: Vector2i = usable[int(belt["next"]) % usable.size()]
+	belt["next"] = int(belt["next"]) + 1
+	return fallback
+
+
+func _try_output(cell: Vector2i, o: Vector2i, product: String, transfers: Array, sink: Callable) -> bool:
+	var target: Vector2i = cell + o
+	if cells.has(target):
+		if cells[target]["dir"] != -o and can_insert(target):
+			transfers.append([cell, target])
+			return true
+		return false
+	if sink.is_valid() and sink.call(target, o, product):
+		(cells[cell]["items"] as Array).pop_front()
+		return true
+	return false
