@@ -13,6 +13,9 @@ var plot_cost_per_cell: float = 2.0
 var belt_cost: float = 10.0
 var splitter_cost: float = 50.0
 var profit_window_s: float = 60.0
+## Gewinnanzeige: so oft neu berechnen und auf diesen Schritt runden (ruhige Anzeige).
+var profit_display_s: float = 5.0
+var profit_display_step: float = 5.0
 var balance: float = 0.0
 ## Summe aus Verkäufen minus Einkäufen seit Spielbeginn (für "Gewinn pro Minute").
 var operating_total: float = 0.0
@@ -32,6 +35,8 @@ func setup(text: String, data: DataRegistry) -> void:
 		belt_cost = float(d.get("belt_cost", belt_cost))
 		splitter_cost = float(d.get("splitter_cost", splitter_cost))
 		profit_window_s = maxf(float(d.get("profit_window_seconds", profit_window_s)), 1.0)
+		profit_display_s = maxf(float(d.get("profit_display_seconds", profit_display_s)), 0.0)
+		profit_display_step = maxf(float(d.get("profit_display_step", profit_display_step)), 1.0)
 	else:
 		push_error("Economy: data/economy.json fehlt oder ungültig")
 	if data != null:
@@ -86,6 +91,11 @@ func buy(product_id: String) -> void:
 	var p: float = float(buy_prices.get(product_id, 0.0))
 	operating_total -= p
 	set_balance(balance - p)
+
+
+## Gewinn für die Anzeige auf profit_display_step gerundet.
+func round_profit(value: float) -> float:
+	return roundf(value / profit_display_step) * profit_display_step
 
 
 ## Betrag lesbar mit Tausender-Hochkomma, z.B. "12'500 Fr." oder "-300 Fr.".

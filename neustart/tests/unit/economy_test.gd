@@ -73,3 +73,11 @@ func test_chain_earns_money() -> String:
 	if delivered < 50:
 		return "zu wenig geliefert: %d" % delivered
 	return "" if bal > 1000.0 else "Konto sollte gewachsen sein, ist %.0f" % bal
+
+
+func test_profit_display_is_rounded() -> String:
+	var e := _eco(0.0)
+	e.profit_display_step = 5.0
+	if e.round_profit(283.0) != 285.0 or e.round_profit(281.0) != 280.0:
+		return "Rundung falsch: %.0f / %.0f" % [e.round_profit(283.0), e.round_profit(281.0)]
+	return ""
