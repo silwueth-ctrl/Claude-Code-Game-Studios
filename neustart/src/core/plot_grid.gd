@@ -59,6 +59,11 @@ func get_rect(id: int) -> Rect2i:
 	return _plots.get(id, Rect2i())
 
 
+## ids aller Grundstücke.
+func ids() -> Array:
+	return _plots.keys()
+
+
 ## Anzahl platzierter Grundstücke.
 func count() -> int:
 	return _plots.size()

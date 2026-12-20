@@ -123,9 +123,16 @@ func _try_place() -> void:
 	var p: Dictionary = _placement()
 	if not p["ok"]:
 		return
-	var type_id: String = tools.current
-	var def: Dictionary = _def()
-	var id: int = buildings.add(type_id, p["rect"], p["plot"], p["dir"])
+	add_building(tools.current, p["rect"], p["plot"], p["dir"])
+
+
+## Baut ein Gebäude samt Simulation, Modell und Anzeige (auch beim Laden). Gibt die id zurück.
+func add_building(type_id: String, rect: Rect2i, plot_id: int, dir: Vector2i) -> int:
+	if not data.buildings.has(type_id):
+		return -1
+	var def: Dictionary = data.buildings[type_id]
+	var p: Dictionary = {"rect": rect, "dir": dir}
+	var id: int = buildings.add(type_id, rect, plot_id, dir)
 	match def["kind"]:
 		"dock_in", "dock_out":
 			sim.objects[id] = SimDock.new(def["kind"] == "dock_in", str(def.get("product", "")),
@@ -146,6 +153,7 @@ func _try_place() -> void:
 	label.position = _rect_center(p["rect"], 4.5 if def["kind"] != "machine" else 6.0)
 	add_child(label)
 	_labels[id] = label
+	return id
 
 
 func _remove_hovered() -> bool:

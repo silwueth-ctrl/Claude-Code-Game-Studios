@@ -19,7 +19,12 @@ Maschine: Linksklick im Grundstück, R dreht
 Förderband: ziehen = Gerade, am Bandende ansetzen = Kurve
    einzelner Klick baut ein Stück, R dreht es
 Verteiler: Klick auf ein Band, teilt die Ware nach vorne, links, rechts auf
-Rechtsklick oder Entf: abreissen (Gebäude zuerst, dann Grundstück)"""
+Rechtsklick oder Entf: abreissen (Gebäude zuerst, dann Grundstück)
+
+Spielstand
+Speichert automatisch und beim Schliessen
+Strg+S: jetzt speichern
+Strg+N: neue leere Karte (alter Stand wird gesichert)"""
 
 var _label: Label
 

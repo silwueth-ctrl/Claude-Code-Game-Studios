@@ -1,5 +1,5 @@
 ## Einstieg der Grey-Box: baut Licht, Boden-Raster, Kamera, Bauen und Anzeigen auf.
-## Schritt 9: Verteiler teilt ein Band auf mehrere Bänder auf.
+## Schritt 10: Speichern und Laden (Strg+S, Strg+N, automatisch).
 extends Node3D
 
 ## Kantenlänge einer Rasterzelle in Metern (Konzept: 2 x 2 m).
@@ -82,6 +82,13 @@ func _ready() -> void:
 	builder.on_plot_removed = func(plot_id: int) -> void:
 		docks.remove_on_plot(plot_id)
 		belt_builder.remove_in_rect(builder.grid.get_rect(plot_id))
+
+	var saver := SaveManager.new()
+	saver.load_config(FileAccess.get_file_as_string("res://data/save.json"))
+	saver.plot_builder = builder
+	saver.building_builder = docks
+	saver.belt_builder = belt_builder
+	add_child(saver)
 
 	var banner := ModeBanner.new()
 	banner.mode = mode

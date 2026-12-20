@@ -70,6 +70,18 @@ func _process(_delta: float) -> void:
 	_draw_items()
 
 
+## Setzt beim Laden viele Bänder auf einmal: [{"cell", "dir", "split"}].
+func restore(list: Array) -> void:
+	var cells: Array[Vector2i] = []
+	for e: Dictionary in list:
+		if e["split"]:
+			belts.set_splitter(e["cell"], e["dir"])
+		else:
+			belts.set_belt(e["cell"], e["dir"])
+		cells.append(e["cell"])
+	_refresh_around(cells)
+
+
 ## Wird gerufen, wenn ein Grundstück abgerissen wird: Bänder darauf verschwinden mit.
 func remove_in_rect(rect: Rect2i) -> void:
 	for cell: Vector2i in _visuals.keys():

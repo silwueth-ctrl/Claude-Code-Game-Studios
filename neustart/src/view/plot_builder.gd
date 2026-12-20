@@ -106,17 +106,26 @@ func can_build(rect: Rect2i) -> bool:
 
 
 func _try_place(rect: Rect2i) -> void:
+	place_plot(rect)
+
+
+## Baut ein Grundstück samt Darstellung (auch beim Laden). Gibt die id zurück oder -1.
+func place_plot(rect: Rect2i) -> int:
 	if not can_build(rect):
-		return
+		return -1
 	var id: int = grid.place(rect)
 	if id >= 0:
 		_visuals[id] = _make_plot_visual(rect)
+	return id
 
 
 func _try_remove() -> void:
-	if not _has_hover:
-		return
-	var id: int = grid.plot_at(_hover_cell)
+	if _has_hover:
+		remove_plot(grid.plot_at(_hover_cell))
+
+
+## Reisst ein Grundstück ab, mit allem, was darauf steht.
+func remove_plot(id: int) -> void:
 	if id >= 0 and on_plot_removed.is_valid():
 		on_plot_removed.call(id)
 	if id >= 0 and grid.remove(id):
