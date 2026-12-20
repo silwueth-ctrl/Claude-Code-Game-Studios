@@ -42,6 +42,18 @@ func take_one() -> bool:
 	return true
 
 
+## Zustand für den Spielstand.
+func get_state() -> Dictionary:
+	return {"buffer": buffer, "delivered": delivered, "progress": _progress}
+
+
+## Stellt den Zustand aus dem Spielstand wieder her (fehlende Werte bleiben, wie sie sind).
+func set_state(d: Dictionary) -> void:
+	buffer = clampi(int(d.get("buffer", buffer)), 0, capacity)
+	delivered = maxi(int(d.get("delivered", delivered)), 0)
+	_progress = clampf(float(d.get("progress", _progress)), 0.0, 1.0)
+
+
 ## Ausgang: nimmt ein Stück an. Gibt false zurück, wenn es kein Ausgang ist.
 func accept_one() -> bool:
 	if is_input:

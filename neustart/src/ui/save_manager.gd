@@ -1,4 +1,5 @@
-## Speichern und Laden: lädt beim Start den letzten Spielstand, speichert automatisch
+## Speichern und Laden (Aufbau, Ware auf Bändern, Inhalt der Maschinen und Docks):
+## lädt beim Start den letzten Spielstand, speichert automatisch
 ## alle paar Sekunden und beim Schliessen. Strg+S speichert sofort, Strg+N fängt mit
 ## einer leeren Karte an (der alte Stand wird vorher als Sicherung abgelegt).
 ## Zeigt kurz eine Meldung unten in der Mitte.
@@ -70,7 +71,8 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Schreibt den Spielstand. show = Meldung anzeigen.
 func save_game(show: bool) -> bool:
 	_since_save = 0.0
-	var d: Dictionary = SaveGame.to_dict(plot_builder.grid, building_builder.buildings, belt_builder.belts)
+	var d: Dictionary = SaveGame.to_dict(plot_builder.grid, building_builder.buildings, belt_builder.belts,
+			building_builder.sim.objects)
 	var f := FileAccess.open(file, FileAccess.WRITE)
 	if f == null:
 		_toast("Speichern fehlgeschlagen")
@@ -97,7 +99,10 @@ func load_game() -> bool:
 		var rect: Rect2i = b["rect"]
 		var plot_id: int = plot_builder.grid.plot_at(rect.position)
 		if plot_id >= 0 and building_builder.buildings.can_place(rect, plot_builder.grid.get_rect(plot_id)):
-			building_builder.add_building(b["type"], rect, plot_id, b["dir"])
+			var id: int = building_builder.add_building(b["type"], rect, plot_id, b["dir"])
+			var o: Variant = building_builder.sim.objects.get(id)
+			if o != null and not (b["state"] as Dictionary).is_empty():
+				o.set_state(b["state"])
 	var belts: Array = []
 	for e: Dictionary in s["belts"]:
 		if plot_builder.grid.plot_at(e["cell"]) >= 0 and building_builder.buildings.building_at(e["cell"]) < 0:

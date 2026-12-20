@@ -95,6 +95,25 @@ func target_per_min(product_id: String) -> float:
 	return float(recipe_out.get(product_id, 0)) * 60.0 / seconds
 
 
+## Zustand für den Spielstand.
+func get_state() -> Dictionary:
+	return {"in": in_buffer.duplicate(), "out": out_buffer.duplicate(), "cycles": cycles_done,
+			"working": _working, "progress": _progress}
+
+
+## Stellt den Zustand aus dem Spielstand wieder her. Nur Produkte aus dem Rezept werden übernommen.
+func set_state(d: Dictionary) -> void:
+	for key: String in ["in", "out"]:
+		var buf: Dictionary = in_buffer if key == "in" else out_buffer
+		var saved: Variant = d.get(key)
+		if saved is Dictionary:
+			for id: String in buf:
+				buf[id] = clampi(int(saved.get(id, buf[id])), 0, capacity)
+	cycles_done = maxi(int(d.get("cycles", cycles_done)), 0)
+	_working = bool(d.get("working", _working))
+	_progress = clampf(float(d.get("progress", _progress)), 0.0, seconds) if _working else 0.0
+
+
 func _try_start() -> void:
 	for id: String in recipe_in:
 		if in_buffer[id] < int(recipe_in[id]):

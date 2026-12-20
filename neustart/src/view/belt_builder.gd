@@ -70,7 +70,7 @@ func _process(_delta: float) -> void:
 	_draw_items()
 
 
-## Setzt beim Laden viele Bänder auf einmal: [{"cell", "dir", "split"}].
+## Setzt beim Laden viele Bänder auf einmal: [{"cell", "dir", "split", "items"}].
 func restore(list: Array) -> void:
 	var cells: Array[Vector2i] = []
 	for e: Dictionary in list:
@@ -78,6 +78,7 @@ func restore(list: Array) -> void:
 			belts.set_splitter(e["cell"], e["dir"])
 		else:
 			belts.set_belt(e["cell"], e["dir"])
+		belts.cells[e["cell"]]["items"] = (e.get("items", []) as Array).duplicate(true)
 		cells.append(e["cell"])
 	_refresh_around(cells)
 
