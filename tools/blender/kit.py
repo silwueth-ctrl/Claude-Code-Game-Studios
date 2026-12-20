@@ -100,8 +100,9 @@ def _finish(obj, color, bevel, segments=None):
         b.harden_normals = False
     for p in obj.data.polygons:
         p.use_smooth = True
-    obj.data.use_auto_smooth = True
-    obj.data.auto_smooth_angle = math.radians(32)
+    if hasattr(obj.data, "use_auto_smooth"):          # Blender < 4.1; newer: smoothed by angle in join_all
+        obj.data.use_auto_smooth = True
+        obj.data.auto_smooth_angle = math.radians(32)
     return obj
 
 

@@ -66,6 +66,8 @@ def join_all(name):
     bpy.ops.object.join()
     obj = bpy.context.active_object
     obj.name = name.split("/")[-1]
+    if not hasattr(obj.data, "use_auto_smooth"):      # Blender >= 4.1: no auto smooth flag, shade by angle
+        bpy.ops.object.shade_smooth_by_angle(angle=math.radians(32))
     bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
     return obj
 

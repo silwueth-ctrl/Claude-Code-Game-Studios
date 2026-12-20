@@ -337,30 +337,75 @@ def smelter_crucible(w, d, metal="copper", n=2, hood=True):
 
 
 def blast_furnace(w, d):
-    x0 = -0.35
-    for k, (r, h) in enumerate(((0.95, 1.2), (1.05, 1.4), (0.85, 1.0))):
-        z = H0 + sum(hh for _, hh in ((0.95, 1.2), (1.05, 1.4), (0.85, 1.0))[:k])
-        cyl(r, h, (x0, 0, z), "steel" if k != 1 else "steel_dark", verts=32, r2=(r * 0.95 if k == 2 else None))
-        cyl(r * 1.04, 0.08, (x0, 0, z + h - 0.04), "steel_light", verts=32, bevel=0.01)
+    """Hochofen (Musterstueck, Stil laut .claude/skills/modell-bauen).
+    Merkmale: bauchiger Schacht (Gestell, Rast, Kohlensack, Schacht, Gicht), schraeger Beschickungsaufzug,
+    Abstich mit glühender Rinne und Pfannenwagen. Dazu zwei Winderhitzer und ein Staubsack.
+    Farben: Hauptfarbe blau, neutral weiss/hellgrau, Akzent gelb und orange (Glut)."""
+    x0, y0 = -0.35, 0.0
+    def P(x, y, z):
+        return (x, y, z)
+    # --- Ofenkoerper
+    cyl(0.70, 1.0, (x0, y0, H0), "blue_dark", verts=16, bevel=0.03)                       # Gestell
+    cone(0.70, 0.90, 0.8, (x0, y0, H0 + 1.0), "blue", verts=16)                            # Rast
+    cyl(0.90, 0.5, (x0, y0, H0 + 1.8), "blue", verts=16, bevel=0.04)                       # Kohlensack
+    cone(0.90, 0.52, 2.0, (x0, y0, H0 + 2.3), "white", verts=16)                           # Schacht
+    cyl(0.52, 0.4, (x0, y0, H0 + 4.3), "blue", verts=16, bevel=0.03)                       # Gicht
+    dome(0.52, (x0, y0, H0 + 4.7), "white", segs=32, squash=0.5)                      # Gichtdeckel
+    for z, r in ((1.0, 0.72), (1.8, 0.92), (2.3, 0.92), (4.3, 0.54)):                      # Kuehlbaender
+        cyl(r + 0.03, 0.1, (x0, y0, H0 + z - 0.05), "blue_dark", verts=16, bevel=0.012)
+    for k in range(3):                                                                      # Schachtringe
+        zz = 2.9 + k * 0.55
+        r = 0.9 - (0.9 - 0.52) * (zz - 2.3) / 2.0
+        cyl(r + 0.03, 0.07, (x0, y0, H0 + zz), "blue_dark", verts=16, bevel=0.01)
+    # --- Heissluftring mit Blasformen
+    torus(0.98, 0.11, (x0, y0, H0 + 1.15), "offwhite", segs=24)
     for i in range(8):
-        a = i * math.pi / 4
-        rod((x0 + math.cos(a) * 1.15, math.sin(a) * 1.15, H0 + 1.1), (x0 + math.cos(a) * 0.95, math.sin(a) * 0.95, H0 + 1.0), 0.06, "steel_light", verts=8)
-    torus(1.25, 0.12, (x0, 0, H0 + 1.15), "steel_light", segs=32)                       # bustle pipe
-    cone(0.6, 0.35, 0.6, (x0, 0, H0 + 3.6), "steel_dark", verts=24)
-    for a in (0.6, 2.2, 4.0):
-        pipe([(x0 + math.cos(a) * 0.4, math.sin(a) * 0.4, H0 + 4.1), (x0 + math.cos(a) * 0.55, math.sin(a) * 0.55, H0 + 5.2),
-              (x0 - 1.1, -1.3, H0 + 5.2), (x0 - 1.1, -1.3, H0 + 2.2)], 0.12, "steel_light", flanges=False) if a == 0.6 else \
-            pipe([(x0 + math.cos(a) * 0.4, math.sin(a) * 0.4, H0 + 4.1), (x0 + math.cos(a) * 0.55, math.sin(a) * 0.55, H0 + 5.2),
-                  (x0 + math.cos(0.6) * 0.55, math.sin(0.6) * 0.55, H0 + 5.2)], 0.1, "steel_light", flanges=False)   # uptakes join the downcomer
-    tank(0.45, 2.0, (x0 - 1.1, -1.3, H0), "steel", top="dome", rings=2, nozzles=False)    # dust catcher
-    platform(2.6, 2.6, (x0, 0, H0), 2.7, rails="all", legs=True)
-    ladder((x0 - 1.4, 1.1, H0), 2.7, facing="X", cage=True)
-    # tapping trough and ladle car at +X
-    box((1.0, 0.3, 0.12), (x0 + 1.4, 0, H0 + 0.55), "brick", bevel=0.02)
-    box((0.95, 0.18, 0.04), (x0 + 1.4, 0, H0 + 0.65), "glow", bevel=0.0)
-    cyl(0.4, 0.55, (0.95, -1.25, H0 + 0.12), "steel_dark", verts=24, r2=0.46)
-    cyl(0.36, 0.02, (0.95, -1.25, H0 + 0.66), "glow", verts=24, bevel=0.0)
-    box((1.0, 0.6, 0.12), (0.95, -1.25, H0), "steel", bevel=0.02)
+        a = i * math.pi / 4 + 0.2
+        rod((x0 + math.cos(a) * 0.93, y0 + math.sin(a) * 0.93, H0 + 1.1),
+            (x0 + math.cos(a) * 0.74, y0 + math.sin(a) * 0.74, H0 + 0.95), 0.06, "blue_dark", verts=10)
+    # --- zwei Winderhitzer
+    for sx in (-1.45, -0.7):
+        tank(0.34, 3.0, (sx, -1.5, H0), "offwhite", top="dome", rings=2, nozzles=False, band="blue")
+        cyl(0.37, 0.3, (sx, -1.5, H0), "blue", verts=32, bevel=0.02)                        # Sockel
+    pipe([(-1.45, -1.5, H0 + 3.15), (-1.45, -1.5, H0 + 3.6), (-0.7, -1.5, H0 + 3.6), (-0.7, -1.5, H0 + 3.15)],
+         0.1, "yellow", flanges=False)
+    rod((-0.62, -1.17, H0 + 1.15), (-0.5, -0.97, H0 + 1.15), 0.09, "offwhite", verts=12)  # Heisswind zum Ring
+    # --- Gichtgas: zwei Steigrohre, Fallrohr, Staubsack
+    pipe([(x0 - 0.3, y0, H0 + 4.85), (x0 - 0.3, y0, H0 + 5.5), (-1.4, 1.3, H0 + 5.5), (-1.4, 1.3, H0 + 3.2)],
+         0.18, "yellow", flanges=False)
+    tank(0.5, 3.0, (-1.4, 1.3, H0), "white", top="dome", rings=2, nozzles=False, band="blue")
+    # --- schraeger Beschickungsaufzug (an der +Y Seite)
+    p0, p1 = Vector((x0, 1.7, H0 + 0.25)), Vector((x0, 0.82, H0 + 4.75))
+    dirv = (p1 - p0).normalized()
+    nrm = Vector((0, dirv.z, -dirv.y))                                                       # senkrecht zur Schiene, nach oben-aussen
+    pt = lambda t, dx=0.0, off=0.0: p0 + (p1 - p0) * t + Vector((dx, 0, 0)) + nrm * off
+    for dx in (-0.3, 0.3):
+        beam(pt(0, dx), pt(1, dx), 0.16, "yellow")
+    for k in range(1, 7):                                                                    # Querstreben
+        t = k / 7
+        beam(pt(t, -0.3), pt(t, 0.3), 0.09, "yellow")
+    for t in (0.42, 0.75):                                                                   # Stuetzen
+        q = pt(t, 0)
+        for dx in (-0.3, 0.3):
+            box((0.12, 0.12, q.z - 0.1 - H0), (x0 + dx, q.y, H0), "steel_light", bevel=0.01)
+            beam((x0 + dx, q.y, q.z - 0.05), (x0 + dx, q.y + 0.35, H0 + 0.1), 0.06, "steel_light")
+    box((0.9, 0.5, 0.12), (x0, 1.7, H0), "steel_light", bevel=0.02)                          # Fusspunkt
+    beam(pt(0.47, 0, 0.2), pt(0.6, 0, 0.2), 0.5, "orange")                                   # Skipkuebel
+    rod(pt(0.6, 0, 0.5), pt(0.98, 0, 0.12), 0.025, "steel_dark", verts=6)                    # Seil
+    box((0.9, 0.3, 0.2), (x0, 0.9, H0 + 4.65), "yellow", bevel=0.02, rx=0.0)                 # Kopfstation
+    # --- Abstich: Rinne, Pfannenwagen
+    box((0.45, 0.28, 0.2), (x0 + 0.72, 0, H0 + 0.55), "steel_light", bevel=0.02)
+    box((0.08, 0.3, 0.22), (x0 + 0.94, 0, H0 + 0.5), "glow_hot", bevel=0.0)                      # Abstichloch                  # Abstichkasten am Gestell
+    box((0.7, 0.3, 0.14), (0.62, 0, H0 + 0.62), "steel_light", bevel=0.02)
+    box((0.3, 0.95, 0.14), (0.77, -0.47, H0 + 0.62), "steel_light", bevel=0.02)
+    box((0.6, 0.24, 0.03), (0.6, 0, H0 + 0.76), "glow_hot", bevel=0.0)
+    box((0.2, 0.85, 0.03), (0.77, -0.45, H0 + 0.76), "glow", bevel=0.0)
+    for px, py in ((0.45, 0.12), (0.95, 0.12), (0.95, -0.9), (0.62, -0.9)):
+        box((0.08, 0.08, 0.62), (px, py, H0), "steel_light", bevel=0.008)
+    box((1.0, 0.7, 0.14), (0.77, -1.35, H0), "yellow", bevel=0.02)                          # Wagen
+    cyl(0.36, 0.5, (0.77, -1.35, H0 + 0.14), "steel_light", verts=28, r2=0.42)             # Pfanne
+    cyl(0.38, 0.02, (0.77, -1.35, H0 + 0.62), "glow_hot", verts=24, bevel=0.0)
+    box((0.18, 0.18, 0.05), (0.77, -0.96, H0 + 0.58), "glow_hot", bevel=0.0)                 # Abstichstrahl
     output_bay(w)
     control_panel((w / 2 - 0.5, d / 2 - 0.45, H0), "-Y")
 
