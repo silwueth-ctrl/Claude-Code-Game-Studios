@@ -1,5 +1,5 @@
 ## Einstieg der Grey-Box: baut Licht, Boden-Raster, Kamera, Bauen und Anzeigen auf.
-## Schritt 8: Zweite Stufe, Stahlwerk macht aus Eisen und Kohle Stahl.
+## Schritt 9: Verteiler teilt ein Band auf mehrere Bänder auf.
 extends Node3D
 
 ## Kantenlänge einer Rasterzelle in Metern (Konzept: 2 x 2 m).

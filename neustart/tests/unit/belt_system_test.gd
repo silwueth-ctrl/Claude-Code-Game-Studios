@@ -109,3 +109,53 @@ func test_throughput_same_for_short_and_long() -> String:
 	# Nach dem Anlaufen liefern beide gleich viel; der Unterschied ist nur die Anlaufzeit.
 	var startup: int = int(12.0 / SPEED * SPEED / SPACING) + 2
 	return "" if absi(rates[0] - rates[1]) <= startup else "Durchsatz hängt von Länge ab: %s" % [rates]
+
+
+## Verteiler: Ware wird abwechselnd auf beide angeschlossenen Bänder verteilt.
+func test_splitter_alternates_outputs() -> String:
+	var b := BeltSystem.new()
+	b.set_belt(Vector2i(-1, 0), Vector2i(1, 0))  # Zubringer
+	b.set_splitter(Vector2i(0, 0), Vector2i(1, 0))
+	b.set_belt(Vector2i(1, 0), Vector2i(1, 0))  # vorne
+	b.set_belt(Vector2i(0, -1), Vector2i(0, -1))  # links (Norden)
+	var counts: Dictionary = {}
+	var sink := func(target: Vector2i, _d: Vector2i, _p: String) -> bool:
+		counts[target] = int(counts.get(target, 0)) + 1
+		return true
+	for i in 600:  # 60 s
+		b.insert(Vector2i(-1, 0), "kohle")
+		b.tick(0.1, sink)
+	var front: int = int(counts.get(Vector2i(2, 0), 0))
+	var left: int = int(counts.get(Vector2i(0, -2), 0))
+	if front < 10 or left < 10:
+		return "beide Ausgänge sollten Ware bekommen (vorne %d, links %d)" % [front, left]
+	return "" if absi(front - left) <= 1 else "ungleich verteilt: vorne %d, links %d" % [front, left]
+
+
+func test_splitter_uses_free_output_when_other_is_blocked() -> String:
+	var b := BeltSystem.new()
+	b.set_belt(Vector2i(-1, 0), Vector2i(1, 0))
+	b.set_splitter(Vector2i(0, 0), Vector2i(1, 0))
+	b.set_belt(Vector2i(1, 0), Vector2i(1, 0))  # vorne: Ende nimmt nichts an -> staut
+	b.set_belt(Vector2i(0, 1), Vector2i(0, 1))  # rechts (Süden): nimmt an
+	var to_right: Array[int] = [0]
+	var sink := func(target: Vector2i, _d: Vector2i, _p: String) -> bool:
+		if target == Vector2i(0, 2):
+			to_right[0] += 1
+			return true
+		return false
+	for i in 600:
+		b.insert(Vector2i(-1, 0), "kohle")
+		b.tick(0.1, sink)
+	# Ohne Stau-Umgehung kämen höchstens ein paar Stück rechts an.
+	return "" if to_right[0] > 50 else "nur %d Stück rechts trotz Stau vorne" % to_right[0]
+
+
+func test_splitter_never_sends_back() -> String:
+	var b := BeltSystem.new()
+	b.set_belt(Vector2i(-1, 0), Vector2i(1, 0))
+	b.set_splitter(Vector2i(0, 0), Vector2i(1, 0))
+	for o: Vector2i in b.splitter_outputs(Vector2i(0, 0)):
+		if o == Vector2i(-1, 0):
+			return "Verteiler gibt nach hinten aus"
+	return "" if b.splitter_outputs(Vector2i(0, 0)).size() == 3 else "sollte 3 Ausgänge haben"

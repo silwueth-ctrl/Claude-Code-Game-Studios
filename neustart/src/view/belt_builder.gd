@@ -1,6 +1,7 @@
 ## Förderbänder bauen: Linksklick halten und ziehen baut eine Gerade in eine der vier Richtungen.
 ## Setzt eine neue Gerade an einem bestehenden Band an, wird diese Stelle automatisch zur Kurve.
 ## Ein einzelner Klick baut ein Stück in Richtung R. Abreissen mit Rechtsklick oder Entf.
+## Verteiler (eigenes Werkzeug): Klick setzt einen Verteiler, auf einem Band wird es zum Verteiler.
 ## Zeichnet auch die Ware auf allen Bändern als kleine Würfel.
 class_name BeltBuilder
 extends Node3D
@@ -33,11 +34,13 @@ var _dragging: bool = false
 var _drag_start: Vector2i
 var _rotation: int = 0
 var _right_press_pos: Vector2
+var _split_mat: StandardMaterial3D
 
 
 func _ready() -> void:
 	_belt_mat = _solid(Color(0.16, 0.17, 0.19))
 	_chevron_mat = _solid(Color(0.85, 0.75, 0.3))
+	_split_mat = _solid(Color(0.55, 0.35, 0.75))
 	_ok_mat = _transparent(Color(0.2, 0.85, 0.5, 0.5))
 	_bad_mat = _transparent(Color(0.95, 0.25, 0.25, 0.5))
 
@@ -79,7 +82,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var mb := event as InputEventMouseButton
 	if mb != null:
-		if mb.button_index == MOUSE_BUTTON_LEFT and tools.current == TOOL_ID:
+		if mb.button_index == MOUSE_BUTTON_LEFT and tools.current == ToolState.SPLITTER:
+			if mb.pressed and _has_hover:
+				_place_splitter(_hover_cell)
+			get_viewport().set_input_as_handled()
+		elif mb.button_index == MOUSE_BUTTON_LEFT and tools.current == TOOL_ID:
 			if mb.pressed and _has_hover:
 				_dragging = true
 				_drag_start = _hover_cell
@@ -100,7 +107,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if key.physical_keycode == KEY_DELETE and _remove_hovered():
 		get_viewport().set_input_as_handled()
-	elif key.physical_keycode == KEY_R and tools.current == TOOL_ID:
+	elif key.physical_keycode == KEY_R and (tools.current == TOOL_ID or tools.current == ToolState.SPLITTER):
 		_rotation = posmod(_rotation + 1, 4)
 	elif key.physical_keycode == KEY_ESCAPE:
 		_dragging = false
@@ -129,6 +136,22 @@ func _build(p: Dictionary) -> void:
 	_refresh_around(cells)
 
 
+## Verteiler an einer Zelle: auf einem Band behält er dessen Richtung, sonst gilt R.
+func _splitter_ok(cell: Vector2i) -> bool:
+	return plots.plot_at(cell) >= 0 and buildings.building_at(cell) < 0
+
+
+func _splitter_dir(cell: Vector2i) -> Vector2i:
+	return belts.cells[cell]["dir"] if belts.has_belt(cell) else BuildingGrid.dir_from_rotation(_rotation)
+
+
+func _place_splitter(cell: Vector2i) -> void:
+	if not _splitter_ok(cell):
+		return
+	belts.set_splitter(cell, _splitter_dir(cell))
+	_refresh_around([cell])
+
+
 func _remove_hovered() -> bool:
 	if not _has_hover or not belts.has_belt(_hover_cell):
 		return false
@@ -154,7 +177,10 @@ func _refresh_around(cells: Array[Vector2i]) -> void:
 	for c: Vector2i in todo:
 		if _visuals.has(c):
 			(_visuals[c] as Node3D).queue_free()
-		_visuals[c] = _make_belt(c, belts.cells[c]["dir"], null, belts.incoming_dir(c))
+		if belts.is_splitter(c):
+			_visuals[c] = _make_splitter(c, belts.cells[c]["dir"], null)
+		else:
+			_visuals[c] = _make_belt(c, belts.cells[c]["dir"], null, belts.incoming_dir(c))
 		add_child(_visuals[c])
 
 
@@ -171,6 +197,16 @@ func _clear_ghosts() -> void:
 
 
 func _update_ghost() -> void:
+	if mode.is_edit and tools.current == ToolState.SPLITTER and _has_hover:
+		var ok: bool = _splitter_ok(_hover_cell)
+		var skey: String = "s|%s|%s|%s" % [_hover_cell, _splitter_dir(_hover_cell), ok]
+		if skey != _ghost_key:
+			_clear_ghosts()
+			_ghost_key = skey
+			var g: Node3D = _make_splitter(_hover_cell, _splitter_dir(_hover_cell), _ok_mat if ok else _bad_mat)
+			add_child(g)
+			_ghosts.append(g)
+		return
 	if not (mode.is_edit and tools.current == TOOL_ID and _has_hover):
 		_clear_ghosts()
 		return
@@ -223,6 +259,36 @@ func _make_belt(cell: Vector2i, dir: Vector2i, ghost_mat: StandardMaterial3D,
 		holder.position = Vector3(dir.x, 0, dir.y) * cell_size * 0.25
 	holder.add_child(chevron)
 	root.add_child(holder)
+	return root
+
+
+## Grey-Box-Verteiler: lila Kasten mit drei Pfeilen (vorne, links, rechts).
+func _make_splitter(cell: Vector2i, dir: Vector2i, ghost_mat: StandardMaterial3D) -> Node3D:
+	var root := Node3D.new()
+	root.position = _cell_center(cell, 0.0)
+	var box := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(cell_size * 0.85, BELT_HEIGHT * 1.6, cell_size * 0.85)
+	box.mesh = bm
+	box.material_override = ghost_mat if ghost_mat else _split_mat
+	box.position.y = BELT_HEIGHT * 0.8
+	root.add_child(box)
+	for o: Vector2i in [dir, Vector2i(dir.y, -dir.x), Vector2i(-dir.y, dir.x)]:
+		var chevron := MeshInstance3D.new()
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.0
+		cone.bottom_radius = 0.3
+		cone.height = 0.5
+		cone.radial_segments = 3
+		chevron.mesh = cone
+		chevron.material_override = ghost_mat if ghost_mat else _chevron_mat
+		chevron.rotation = Vector3(PI / 2.0, 0.0, 0.0)
+		chevron.scale = Vector3(1.0, 1.0, 0.15)
+		chevron.position = Vector3(0, BELT_HEIGHT * 1.6 + 0.02, cell_size * 0.25)
+		var holder := Node3D.new()
+		holder.rotation.y = atan2(float(o.x), float(o.y))
+		holder.add_child(chevron)
+		root.add_child(holder)
 	return root
 
 

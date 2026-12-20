@@ -1,5 +1,5 @@
 ## Welches Bau-Werkzeug aktiv ist. Taste 1 = Grundstück, 2, 3, 4 ... = Gebäude in der
-## Reihenfolge aus data/buildings.json, danach das Förderband.
+## Reihenfolge aus data/buildings.json, danach Förderband und Verteiler.
 class_name ToolState
 extends Node
 
@@ -7,6 +7,7 @@ signal changed(tool: String)
 
 const PLOT: String = "plot"
 const BELT: String = "belt"
+const SPLITTER: String = "splitter"
 
 ## Werkzeug-ids in Tasten-Reihenfolge.
 var order: Array[String] = [PLOT]
@@ -22,6 +23,8 @@ func setup(data: DataRegistry) -> void:
 		names[id] = data.buildings[id]["name"]
 	order.append(BELT)
 	names[BELT] = "Förderband"
+	order.append(SPLITTER)
+	names[SPLITTER] = "Verteiler"
 
 
 ## Wählt ein Werkzeug.

@@ -9,7 +9,9 @@ extends RefCounted
 var speed: float = 1.5
 ## Mindestabstand zwischen zwei Stück in Zellen.
 var spacing: float = 0.5
-## Zelle -> {"dir": Vector2i, "items": Array} ; items: [{"p": Produkt-id, "t": float}], vorderstes zuerst.
+## Zelle -> {"dir": Vector2i, "items": Array, "split": bool, "next": int}
+## items: [{"p": Produkt-id, "t": float}], vorderstes zuerst.
+## split = Verteiler: gibt Ware abwechselnd nach vorne, links und rechts weiter.
 var cells: Dictionary = {}
 
 
@@ -81,6 +83,28 @@ func set_belt(cell: Vector2i, dir: Vector2i) -> void:
 		cells[cell] = {"dir": dir, "items": []}
 
 
+## Setzt einen Verteiler (oder macht ein bestehendes Band dazu). dir = Vorwärtsrichtung.
+func set_splitter(cell: Vector2i, dir: Vector2i) -> void:
+	set_belt(cell, dir)
+	cells[cell]["split"] = true
+	cells[cell]["next"] = 0
+
+
+func is_splitter(cell: Vector2i) -> bool:
+	return cells.has(cell) and bool(cells[cell].get("split", false))
+
+
+## Mögliche Ausgänge eines Verteilers: vorne, links, rechts (nie zurück, woher die Ware kommt).
+func splitter_outputs(cell: Vector2i) -> Array[Vector2i]:
+	var d: Vector2i = cells[cell]["dir"]
+	var back: Vector2i = -incoming_dir(cell)
+	var out: Array[Vector2i] = []
+	for o: Vector2i in [d, Vector2i(d.y, -d.x), Vector2i(-d.y, d.x)]:
+		if o != back:
+			out.append(o)
+	return out
+
+
 ## Entfernt ein Band samt Ware.
 func remove_belt(cell: Vector2i) -> bool:
 	return cells.erase(cell)
@@ -128,6 +152,9 @@ func tick(dt: float, sink: Callable) -> void:
 			it["t"] = minf(float(it["t"]) + step, maxf(limit, float(it["t"])))
 		if items.is_empty() or (items[0] as Dictionary)["t"] < 1.0:
 			continue
+		if belt.get("split", false):
+			_split_step(cell, belt, transfers, sink)
+			continue
 		var target: Vector2i = cell + (belt["dir"] as Vector2i)
 		if cells.has(target):
 			transfers.append([cell, target])
@@ -139,3 +166,25 @@ func tick(dt: float, sink: Callable) -> void:
 			var it: Dictionary = from_items.pop_front()
 			it["t"] = 0.0
 			(cells[tr[1]]["items"] as Array).append(it)
+
+
+## Verteiler: der Reihe nach den nächsten Ausgang versuchen, der gerade Platz hat.
+## Ein Band zählt als Ausgang, wenn es nicht in den Verteiler zurück zeigt.
+func _split_step(cell: Vector2i, belt: Dictionary, transfers: Array, sink: Callable) -> void:
+	var outs: Array[Vector2i] = splitter_outputs(cell)
+	var product: String = (belt["items"][0] as Dictionary)["p"]
+	for k in outs.size():
+		var idx: int = (int(belt["next"]) + k) % outs.size()
+		var o: Vector2i = outs[idx]
+		var target: Vector2i = cell + o
+		var ok: bool = false
+		if cells.has(target):
+			if cells[target]["dir"] != -o and can_insert(target):
+				transfers.append([cell, target])
+				ok = true
+		elif sink.is_valid() and sink.call(target, o, product):
+			(belt["items"] as Array).pop_front()
+			ok = true
+		if ok:
+			belt["next"] = (idx + 1) % outs.size()
+			return
