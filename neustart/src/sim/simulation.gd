@@ -15,6 +15,9 @@ var window_s: float = 30.0
 ## Vergangene Sim-Zeit in Sekunden (läuft nur im Live-Modus).
 var time: float = 0.0
 var _meters: Dictionary = {}  # Gebäude-id -> RateMeter
+## Geld: Verkauf am Ausgang, Einkauf am Eingang. Darf null sein (Tests ohne Geld).
+var economy: Economy
+var _profit_meter: RateMeter
 
 
 func _physics_process(delta: float) -> void:
@@ -27,10 +30,24 @@ func _physics_process(delta: float) -> void:
 func step(delta: float) -> void:
 	time += delta
 	for o: Variant in objects.values():
+		var d := o as SimDock
+		var before: int = d.buffer if d != null and d.is_input else 0
 		o.tick(delta)
+		if economy != null and d != null and d.is_input:
+			for i in d.buffer - before:
+				economy.buy(d.product_id)
 	belts.tick(delta, _sink)
 	_push_outputs()
 	_measure()
+	if economy != null:
+		if _profit_meter == null:
+			_profit_meter = RateMeter.new(economy.profit_window_s, time, economy.operating_total)
+		_profit_meter.record(time, economy.operating_total)
+
+
+## Gewinn aus Verkauf minus Einkauf pro Minute (ohne Baukosten).
+func profit_per_min() -> float:
+	return _profit_meter.per_min(time) if _profit_meter != null else 0.0
 
 
 ## Ist-Durchsatz eines Gebäudes in Stück pro Minute (Maschine: Ausstoss, Ausgangs-Dock: Annahme).
@@ -92,7 +109,11 @@ func _sink(target: Vector2i, move_dir: Vector2i, product: String) -> bool:
 	if o is SimMachine:
 		return move_dir == dir and (o as SimMachine).accept(product)
 	if o is SimDock and not (o as SimDock).is_input:
-		return move_dir == -dir and (o as SimDock).accept_one()
+		if move_dir == -dir and (o as SimDock).accept_one():
+			if economy != null:
+				economy.sell(product)
+			return true
+		return false
 	return false
 
 

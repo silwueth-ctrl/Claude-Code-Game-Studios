@@ -9,6 +9,7 @@ extends CanvasLayer
 var plot_builder: PlotBuilder
 var building_builder: BuildingBuilder
 var belt_builder: BeltBuilder
+var economy: Economy
 var file: String = "user://spielstand.json"
 var backup_file: String = "user://spielstand_vorher.json"
 var autosave_s: float = 30.0
@@ -31,7 +32,7 @@ func _ready() -> void:
 	_label = Label.new()
 	_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_label.position = Vector2(-300, -60)
+	_label.position = Vector2(-300, -80)
 	_label.size = Vector2(600, 30)
 	_label.add_theme_font_size_override("font_size", 18)
 	_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
@@ -72,7 +73,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func save_game(show: bool) -> bool:
 	_since_save = 0.0
 	var d: Dictionary = SaveGame.to_dict(plot_builder.grid, building_builder.buildings, belt_builder.belts,
-			building_builder.sim.objects)
+			building_builder.sim.objects, economy)
 	var f := FileAccess.open(file, FileAccess.WRITE)
 	if f == null:
 		_toast("Speichern fehlgeschlagen")
@@ -108,6 +109,11 @@ func load_game() -> bool:
 		if plot_builder.grid.plot_at(e["cell"]) >= 0 and building_builder.buildings.building_at(e["cell"]) < 0:
 			belts.append(e)
 	belt_builder.restore(belts)
+	if s.has("money"):
+		economy.set_balance(s["money"])
+		economy.operating_total = s["operating"]
+	else:
+		economy.reset()  # alter Spielstand ohne Geld: Startgeld
 	_toast("Spielstand geladen")
 	return true
 
@@ -117,6 +123,7 @@ func new_game() -> void:
 	if FileAccess.file_exists(file):
 		DirAccess.copy_absolute(ProjectSettings.globalize_path(file), ProjectSettings.globalize_path(backup_file))
 	_clear()
+	economy.reset()
 	save_game(false)
 	_toast("Neue Karte (alter Stand gesichert)")
 

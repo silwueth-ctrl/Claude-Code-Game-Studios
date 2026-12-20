@@ -1,0 +1,10 @@
+{
+	"_info": "Geld (Platzhalterwerte, werden beim Testen angepasst). start_money = Kontostand bei neuer Karte. refund_ratio = Anteil der Baukosten, den man beim Abreissen zurückbekommt (1 = alles, damit Ausprobieren nicht bestraft wird). plot_cost_per_cell = Landpreis pro Rasterzelle. belt_cost = pro Bandstück. Gebäudepreise stehen in buildings.json (cost), Warenpreise in products.json (price = Verkauf am Ausgang, buy = Einkauf am Eingangs-Dock).",
+	"currency": "Fr.",
+	"start_money": 10000,
+	"refund_ratio": 1.0,
+	"plot_cost_per_cell": 2,
+	"belt_cost": 10,
+	"splitter_cost": 50,
+	"profit_window_seconds": 60
+}

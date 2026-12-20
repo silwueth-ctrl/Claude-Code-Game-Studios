@@ -1,0 +1,99 @@
+## Reine Logik für das Geld: Kontostand, Baukosten, Verkauf und Einkauf.
+## Bauen geht nur mit genug Geld. Ein negativer Kontostand ist erlaubt (Einkauf läuft weiter),
+## dann kann man nur nichts Neues bauen (Konzept: kein harter Bankrott).
+class_name Economy
+extends RefCounted
+
+signal changed(balance: float)
+
+var currency: String = "Fr."
+var start_money: float = 10000.0
+var refund_ratio: float = 1.0
+var plot_cost_per_cell: float = 2.0
+var belt_cost: float = 10.0
+var splitter_cost: float = 50.0
+var profit_window_s: float = 60.0
+var balance: float = 0.0
+## Summe aus Verkäufen minus Einkäufen seit Spielbeginn (für "Gewinn pro Minute").
+var operating_total: float = 0.0
+## Produkt-id -> Verkaufspreis bzw. Einkaufspreis
+var sell_prices: Dictionary = {}
+var buy_prices: Dictionary = {}
+
+
+## Liest data/economy.json und die Preise aus der DataRegistry. Setzt den Kontostand auf Start.
+func setup(text: String, data: DataRegistry) -> void:
+	var d: Variant = JSON.parse_string(text) if not text.is_empty() else null
+	if d is Dictionary:
+		currency = str(d.get("currency", currency))
+		start_money = float(d.get("start_money", start_money))
+		refund_ratio = clampf(float(d.get("refund_ratio", refund_ratio)), 0.0, 1.0)
+		plot_cost_per_cell = float(d.get("plot_cost_per_cell", plot_cost_per_cell))
+		belt_cost = float(d.get("belt_cost", belt_cost))
+		splitter_cost = float(d.get("splitter_cost", splitter_cost))
+		profit_window_s = maxf(float(d.get("profit_window_seconds", profit_window_s)), 1.0)
+	else:
+		push_error("Economy: data/economy.json fehlt oder ungültig")
+	if data != null:
+		for id: String in data.products:
+			sell_prices[id] = float(data.products[id].get("price", 0.0))
+			buy_prices[id] = float(data.products[id].get("buy", 0.0))
+	reset()
+
+
+## Neue Karte: Startgeld.
+func reset() -> void:
+	set_balance(start_money)
+
+
+func set_balance(value: float) -> void:
+	balance = value
+	changed.emit(balance)
+
+
+## Baupreis eines Grundstücks.
+func plot_cost(rect: Rect2i) -> float:
+	return plot_cost_per_cell * rect.size.x * rect.size.y
+
+
+func can_afford(cost: float) -> bool:
+	return cost <= 0.0 or balance >= cost
+
+
+## Bezahlt einen Bau. Gibt false zurück (und bucht nichts), wenn das Geld nicht reicht.
+func pay_build(cost: float) -> bool:
+	if not can_afford(cost):
+		return false
+	set_balance(balance - cost)
+	return true
+
+
+## Abreissen: gibt refund_ratio der Baukosten zurück.
+func refund_build(cost: float) -> void:
+	if cost > 0.0:
+		set_balance(balance + cost * refund_ratio)
+
+
+## Ein Stück wurde am Ausgang angenommen.
+func sell(product_id: String) -> void:
+	var p: float = float(sell_prices.get(product_id, 0.0))
+	operating_total += p
+	set_balance(balance + p)
+
+
+## Ein Eingangs-Dock hat ein Stück geliefert.
+func buy(product_id: String) -> void:
+	var p: float = float(buy_prices.get(product_id, 0.0))
+	operating_total -= p
+	set_balance(balance - p)
+
+
+## Betrag lesbar mit Tausender-Hochkomma, z.B. "12'500 Fr." oder "-300 Fr.".
+func format(amount: float) -> String:
+	var n: int = roundi(absf(amount))
+	var s: String = str(n)
+	var out: String = ""
+	while s.length() > 3:
+		out = "'" + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return "%s%s%s %s" % ["-" if amount < -0.5 else "", s, out, currency]

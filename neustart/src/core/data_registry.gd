@@ -2,7 +2,7 @@
 class_name DataRegistry
 extends RefCounted
 
-## id -> {"id", "name", "color": Color}
+## id -> {"id", "name", "color": Color, "price": Verkauf, "buy": Einkauf}
 var products: Dictionary = {}
 ## id -> {"id", "name", "kind", "size": Vector2i, "edge": bool, ...weitere Felder aus der Datei}
 var buildings: Dictionary = {}
@@ -24,7 +24,8 @@ func load_products_text(text: String) -> bool:
 	for e: Variant in list:
 		if e is Dictionary and e.has("id"):
 			products[str(e["id"])] = {"id": str(e["id"]), "name": str(e.get("name", e["id"])),
-					"color": Color.from_string(str(e.get("color", "#cccccc")), Color.GRAY)}
+					"color": Color.from_string(str(e.get("color", "#cccccc")), Color.GRAY),
+					"price": float(e.get("price", 0.0)), "buy": float(e.get("buy", 0.0))}
 	return not products.is_empty()
 
 
@@ -42,6 +43,7 @@ func load_buildings_text(text: String) -> bool:
 			b["kind"] = str(e.get("kind", ""))
 			b["size"] = Vector2i(int(e["size"][0]), int(e["size"][1]))
 			b["edge"] = bool(e.get("edge", false))
+			b["cost"] = float(e.get("cost", 0.0))
 			var recipe: Variant = e.get("recipe")
 			if recipe is Dictionary:
 				b["recipe"] = {"in": _counts(recipe.get("in", {})), "out": _counts(recipe.get("out", {})),

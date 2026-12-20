@@ -19,6 +19,7 @@ var tools: ToolState
 ## Ab dieser Auslastung grün, ab ok_ratio gelb, darunter rot (aus data/stats.json).
 var good_ratio: float = 0.9
 var ok_ratio: float = 0.5
+var economy: Economy
 
 var _ghost: Node3D
 var _mats: Dictionary = {}
@@ -102,7 +103,8 @@ func _placement() -> Dictionary:
 		var plot_rect: Rect2i = plots.get_rect(plot_id)
 		# Ins Grundstück schieben, falls es übersteht (Docks rasten so am Rand ein).
 		rect.position = rect.position.clamp(plot_rect.position, plot_rect.end - size)
-		ok = buildings.can_place(rect, plot_rect) and not _covers_belt(rect)
+		ok = buildings.can_place(rect, plot_rect) and not _covers_belt(rect) \
+				and (economy == null or economy.can_afford(float(def.get("cost", 0.0))))
 		if is_dock:
 			var inward: Vector2i = BuildingGrid.edge_inward(rect, plot_rect)
 			ok = ok and inward != Vector2i.ZERO
@@ -123,7 +125,8 @@ func _try_place() -> void:
 	var p: Dictionary = _placement()
 	if not p["ok"]:
 		return
-	add_building(tools.current, p["rect"], p["plot"], p["dir"])
+	if add_building(tools.current, p["rect"], p["plot"], p["dir"]) >= 0 and economy != null:
+		economy.pay_build(float(_def().get("cost", 0.0)))
 
 
 ## Baut ein Gebäude samt Simulation, Modell und Anzeige (auch beim Laden). Gibt die id zurück.
@@ -167,6 +170,9 @@ func _remove_hovered() -> bool:
 
 
 func _remove(id: int) -> void:
+	var type_id: String = str(buildings.get_item(id).get("type", ""))
+	if economy != null and data.buildings.has(type_id):
+		economy.refund_build(float(data.buildings[type_id].get("cost", 0.0)))
 	buildings.remove(id)
 	sim.forget(id)
 	for dict: Dictionary in [_visuals, _labels]:

@@ -1,16 +1,16 @@
 {
-	"_info": "Baubare Gebäude in Werkzeug-Reihenfolge (Taste 2, 3, 4 ...). size = [Breite, Tiefe] in Zellen. edge = muss am Grundstücksrand stehen. rate_per_min = Lieferrate eines Eingangs-Docks. recipe.in/out = Stück pro Durchgang, seconds = Dauer eines Durchgangs. buffer = Plätze pro Puffer. color/chimneys = Grey-Box-Aussehen einer Maschine.",
+	"_info": "Baubare Gebäude in Werkzeug-Reihenfolge (Taste 2, 3, 4 ...). size = [Breite, Tiefe] in Zellen. edge = muss am Grundstücksrand stehen. rate_per_min = Lieferrate eines Eingangs-Docks. recipe.in/out = Stück pro Durchgang, seconds = Dauer eines Durchgangs. buffer = Plätze pro Puffer. color/chimneys = Grey-Box-Aussehen einer Maschine. cost = Baupreis.",
 	"buildings": [
-		{ "id": "dock_in", "name": "Erz-Dock", "kind": "dock_in", "size": [2, 2], "edge": true,
+		{ "id": "dock_in", "name": "Erz-Dock", "kind": "dock_in", "cost": 500, "size": [2, 2], "edge": true,
 		  "product": "eisenerz", "rate_per_min": 30, "buffer": 10 },
-		{ "id": "dock_in_kohle", "name": "Kohle-Dock", "kind": "dock_in", "size": [2, 2], "edge": true,
+		{ "id": "dock_in_kohle", "name": "Kohle-Dock", "kind": "dock_in", "cost": 500, "size": [2, 2], "edge": true,
 		  "product": "kohle", "rate_per_min": 30, "buffer": 10 },
-		{ "id": "dock_out", "name": "Ausgangs-Dock", "kind": "dock_out", "size": [2, 2], "edge": true,
+		{ "id": "dock_out", "name": "Ausgangs-Dock", "kind": "dock_out", "cost": 300, "size": [2, 2], "edge": true,
 		  "buffer": 10 },
-		{ "id": "hochofen", "name": "Hochofen", "kind": "machine", "size": [3, 3],
+		{ "id": "hochofen", "name": "Hochofen", "kind": "machine", "cost": 2000, "size": [3, 3],
 		  "recipe": { "in": { "eisenerz": 2, "kohle": 1 }, "out": { "eisen": 1 }, "seconds": 4 }, "buffer": 10,
 		  "color": "#8c8e92", "chimneys": 1 },
-		{ "id": "stahlwerk", "name": "Stahlwerk", "kind": "machine", "size": [3, 3],
+		{ "id": "stahlwerk", "name": "Stahlwerk", "kind": "machine", "cost": 3000, "size": [3, 3],
 		  "recipe": { "in": { "eisen": 1, "kohle": 1 }, "out": { "stahl": 1 }, "seconds": 4 }, "buffer": 10,
 		  "color": "#6f7f8f", "chimneys": 2 }
 	]

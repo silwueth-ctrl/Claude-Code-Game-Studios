@@ -35,6 +35,7 @@ var _drag_start: Vector2i
 var _rotation: int = 0
 var _right_press_pos: Vector2
 var _split_mat: StandardMaterial3D
+var economy: Economy
 
 
 func _ready() -> void:
@@ -137,13 +138,29 @@ func _current_path() -> Dictionary:
 		if plots.plot_at(c) != plot_id or buildings.building_at(c) >= 0:
 			ok = false
 			break
-	return {"cells": path, "dirs": dirs, "ok": ok}
+	var cost: float = _path_cost(path)
+	if economy != null and not economy.can_afford(cost):
+		ok = false
+	return {"cells": path, "dirs": dirs, "ok": ok, "cost": cost}
+
+
+## Kosten für die neuen Bandstücke eines Pfads (bestehende Bänder kosten nichts).
+func _path_cost(path: Array[Vector2i]) -> float:
+	if economy == null:
+		return 0.0
+	var n: int = 0
+	for c: Vector2i in path:
+		if not belts.has_belt(c):
+			n += 1
+	return n * economy.belt_cost
 
 
 func _build(p: Dictionary) -> void:
 	if not p["ok"]:
 		return
 	var cells: Array[Vector2i] = p["cells"]
+	if economy != null and not economy.pay_build(float(p.get("cost", 0.0))):
+		return
 	for i in cells.size():
 		belts.set_belt(cells[i], p["dirs"][i])
 	_refresh_around(cells)
@@ -151,7 +168,15 @@ func _build(p: Dictionary) -> void:
 
 ## Verteiler an einer Zelle: auf einem Band behält er dessen Richtung, sonst gilt R.
 func _splitter_ok(cell: Vector2i) -> bool:
-	return plots.plot_at(cell) >= 0 and buildings.building_at(cell) < 0
+	return plots.plot_at(cell) >= 0 and buildings.building_at(cell) < 0 and not belts.is_splitter(cell) \
+			and (economy == null or economy.can_afford(_splitter_price(cell)))
+
+
+## Aus einem Band wird ein Verteiler: nur der Aufpreis wird fällig.
+func _splitter_price(cell: Vector2i) -> float:
+	if economy == null:
+		return 0.0
+	return economy.splitter_cost - (economy.belt_cost if belts.has_belt(cell) else 0.0)
 
 
 func _splitter_dir(cell: Vector2i) -> Vector2i:
@@ -161,6 +186,8 @@ func _splitter_dir(cell: Vector2i) -> Vector2i:
 func _place_splitter(cell: Vector2i) -> void:
 	if not _splitter_ok(cell):
 		return
+	if economy != null:
+		economy.pay_build(_splitter_price(cell))
 	belts.set_splitter(cell, _splitter_dir(cell))
 	_refresh_around([cell])
 
@@ -173,6 +200,8 @@ func _remove_hovered() -> bool:
 
 
 func _remove(cell: Vector2i) -> void:
+	if economy != null and belts.has_belt(cell):
+		economy.refund_build(economy.splitter_cost if belts.is_splitter(cell) else economy.belt_cost)
 	belts.remove_belt(cell)
 	if _visuals.has(cell):
 		(_visuals[cell] as Node3D).queue_free()

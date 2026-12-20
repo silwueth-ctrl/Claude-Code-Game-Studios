@@ -1,17 +1,17 @@
 ## Reine Logik für den Spielstand: wandelt Grundstücke, Gebäude und Bänder in ein
 ## JSON-taugliches Dictionary und liest es wieder ein. Gespeichert werden der Aufbau,
 ## die Ware auf den Bändern und der Inhalt von Maschinen und Docks.
-## Version 1 (nur Aufbau) wird weiterhin gelesen.
+## Ab Version 3 auch der Kontostand. Ältere Versionen werden weiterhin gelesen.
 class_name SaveGame
 extends RefCounted
 
-const VERSION: int = 2
+const VERSION: int = 3
 
 
 ## Spielstand als Dictionary (Zahlenlisten statt Vector2i, damit JSON es versteht).
 ## objects: Gebäude-id -> SimDock/SimMachine (für den Inhalt), darf leer sein.
 static func to_dict(plots: PlotGrid, buildings: BuildingGrid, belts: BeltSystem,
-		objects: Dictionary = {}) -> Dictionary:
+		objects: Dictionary = {}, economy: Economy = null) -> Dictionary:
 	var p: Array = []
 	for id: int in plots.ids():
 		p.append(_rect_arr(plots.get_rect(id)))
@@ -32,11 +32,15 @@ static func to_dict(plots: PlotGrid, buildings: BuildingGrid, belts: BeltSystem,
 			items.append(e)
 		c.append({"cell": _vec_arr(cell), "dir": _vec_arr(belts.cells[cell]["dir"]),
 				"split": belts.is_splitter(cell), "items": items})
-	return {"version": VERSION, "plots": p, "buildings": b, "belts": c}
+	var out: Dictionary = {"version": VERSION, "plots": p, "buildings": b, "belts": c}
+	if economy != null:
+		out["money"] = economy.balance
+		out["operating"] = economy.operating_total
+	return out
 
 
 ## Liest JSON-Text. Gibt {"plots": Array[Rect2i], "buildings": [{type, rect, dir, state}],
-## "belts": [{cell, dir, split, items}]} zurück, oder {} wenn der Text kein gültiger Spielstand ist.
+## "belts": [{cell, dir, split, items}], "money"?, "operating"?} zurück, oder {} wenn der Text kein gültiger Spielstand ist.
 ## Kaputte Einträge werden übersprungen.
 static func parse(text: String) -> Dictionary:
 	var d: Variant = JSON.parse_string(text) if not text.is_empty() else null
@@ -63,7 +67,11 @@ static func parse(text: String) -> Dictionary:
 			if cell != null and dir != null:
 				belts.append({"cell": cell, "dir": dir, "split": bool(e.get("split", false)),
 						"items": _items(e.get("items"))})
-	return {"plots": plots, "buildings": buildings, "belts": belts}
+	var out: Dictionary = {"plots": plots, "buildings": buildings, "belts": belts}
+	if d.get("money") is float or d.get("money") is int:
+		out["money"] = float(d["money"])
+		out["operating"] = float(d.get("operating", 0.0))
+	return out
 
 
 ## Ware auf einem Band: vorderstes zuerst, t zwischen 0 und 1, Abstand bleibt wie gespeichert.

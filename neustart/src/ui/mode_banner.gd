@@ -1,4 +1,4 @@
-## Anzeige oben in der Mitte: welcher Modus aktiv ist.
+## Anzeige oben in der Mitte: welcher Modus aktiv ist. Unten die Werkzeugleiste (nur im Edit-Modus).
 class_name ModeBanner
 extends CanvasLayer
 
@@ -17,11 +17,13 @@ func _ready() -> void:
 	_label.add_theme_font_size_override("font_size", 20)
 	_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
 	add_child(_label)
+	# Werkzeugleiste unten über die ganze Breite, damit auch lange Namen mit Preisen Platz haben
 	_tool_label = Label.new()
-	_tool_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_tool_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_tool_label.offset_top = -34.0
+	_tool_label.offset_bottom = -10.0
 	_tool_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_tool_label.position = Vector2(-400, 44)
-	_tool_label.size = Vector2(800, 24)
+	_tool_label.add_theme_font_size_override("font_size", 15)
 	_tool_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
 	add_child(_tool_label)
 	mode.changed.connect(_refresh)
@@ -42,4 +44,4 @@ func _refresh(is_edit: bool) -> void:
 		var t: String = tools.order[i]
 		var name: String = "%d %s" % [i + 1, tools.names[t]]
 		parts.append("[ %s ]" % name if t == tools.current else name)
-	_tool_label.text = "Werkzeug:   " + "     ".join(parts)
+	_tool_label.text = "Werkzeug:   " + "    ".join(parts)

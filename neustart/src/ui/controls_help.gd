@@ -12,7 +12,7 @@ H: Hilfe aus/ein
 
 Bauen (nur im Edit-Modus)
 Tab: Edit / Live wechseln
-1 bis 8: Werkzeug wählen (siehe oben)
+1 bis 8: Werkzeug wählen (Leiste unten)
 Grundstück: Linksklick halten und ziehen (Esc bricht ab)
 Dock (Erz, Kohle, Ausgang): Linksklick am Rand eines Grundstücks
 Maschine: Linksklick im Grundstück, R dreht
@@ -20,6 +20,11 @@ Förderband: ziehen = Gerade, am Bandende ansetzen = Kurve
    einzelner Klick baut ein Stück, R dreht es
 Verteiler: Klick auf ein Band, teilt die Ware nach vorne, links, rechts auf
 Rechtsklick oder Entf: abreissen (Gebäude zuerst, dann Grundstück)
+
+Geld
+Bauen kostet Geld (Preise in der Werkzeugleiste), Abreissen gibt es zurück
+Eingangs-Docks kaufen Rohstoffe ein, das Ausgangs-Dock verkauft
+Rot = zu wenig Geld. Im Minus läuft alles weiter, nur bauen geht nicht
 
 Spielstand
 Speichert automatisch und beim Schliessen

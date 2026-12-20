@@ -20,4 +20,12 @@ Die Datei sorgt dafür, dass das alte Projekt im Repo-Wurzelordner diesen Ordner
 5. Förderbänder als Geraden, automatische Kurven
 6. Soll/Ist-Anzeige mit Ampel
 
+## Kette mit Kohle und mehr
+
+7. Hochofen braucht Eisenerz und Kohle, eigenes Kohle-Dock
+8. Stahlwerk (Eisen + Kohle -> Stahl)
+9. Verteiler (teilt ein Band auf, entscheidet in der Zellmitte)
+10. Speichern und Laden (Aufbau, Ware, Inhalt der Gebäude)
+11. Geld (Baukosten, Einkauf am Eingang, Verkauf am Ausgang, Kontostand)
+
 Nachweise (Screenshots): `production/qa/evidence/`

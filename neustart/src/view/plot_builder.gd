@@ -16,6 +16,7 @@ var mode: ModeState
 var tools: ToolState
 ## Wird gerufen, bevor ein Grundstück verschwindet (z. B. damit seine Docks mit abgerissen werden).
 var on_plot_removed: Callable = Callable()
+var economy: Economy
 
 var _ghost: MeshInstance3D
 var _ghost_box: BoxMesh
@@ -106,7 +107,15 @@ func can_build(rect: Rect2i) -> bool:
 
 
 func _try_place(rect: Rect2i) -> void:
-	place_plot(rect)
+	if not _can_buy(rect):
+		return
+	if place_plot(rect) >= 0:
+		economy.pay_build(economy.plot_cost(rect))
+
+
+## Baubar und bezahlbar.
+func _can_buy(rect: Rect2i) -> bool:
+	return can_build(rect) and (economy == null or economy.can_afford(economy.plot_cost(rect)))
 
 
 ## Baut ein Grundstück samt Darstellung (auch beim Laden). Gibt die id zurück oder -1.
@@ -128,7 +137,10 @@ func _try_remove() -> void:
 func remove_plot(id: int) -> void:
 	if id >= 0 and on_plot_removed.is_valid():
 		on_plot_removed.call(id)
+	var rect: Rect2i = grid.get_rect(id)
 	if id >= 0 and grid.remove(id):
+		if economy != null:
+			economy.refund_build(economy.plot_cost(rect))
 		(_visuals[id] as Node3D).queue_free()
 		_visuals.erase(id)
 
@@ -149,9 +161,12 @@ func _update_ghost() -> void:
 	var rect: Rect2i
 	if _dragging:
 		rect = PlotGrid.rect_from_cells(_drag_start, _hover_cell)
-		_ghost.material_override = _ghost_ok_mat if can_build(rect) else _ghost_bad_mat
+		var ok: bool = _can_buy(rect)
+		_ghost.material_override = _ghost_ok_mat if ok else _ghost_bad_mat
 		_size_label.text = "%d × %d" % [rect.size.x, rect.size.y]
-		_size_label.modulate = Color(0.85, 1.0, 0.9) if can_build(rect) else Color(1.0, 0.6, 0.6)
+		if economy != null:
+			_size_label.text += "\n" + economy.format(economy.plot_cost(rect))
+		_size_label.modulate = Color(0.85, 1.0, 0.9) if ok else Color(1.0, 0.6, 0.6)
 		_size_label.position = _rect_center(rect, 2.0)
 	else:
 		rect = Rect2i(_hover_cell, Vector2i.ONE)

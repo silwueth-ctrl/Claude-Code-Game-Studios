@@ -1,5 +1,5 @@
 ## Einstieg der Grey-Box: baut Licht, Boden-Raster, Kamera, Bauen und Anzeigen auf.
-## Schritt 10: Speichern und Laden (Strg+S, Strg+N, automatisch).
+## Schritt 11: Geld (Baukosten, Einkauf am Eingang, Verkauf am Ausgang).
 extends Node3D
 
 ## Kantenlänge einer Rasterzelle in Metern (Konzept: 2 x 2 m).
@@ -29,8 +29,15 @@ func _ready() -> void:
 	data.load_default()
 	var mode := ModeState.new()
 	add_child(mode)
+	var economy := Economy.new()
+	economy.setup(FileAccess.get_file_as_string("res://data/economy.json"), data)
 	var tools := ToolState.new()
 	tools.setup(data)
+	# Preise in der Werkzeugleiste anzeigen
+	for id: String in data.buildings:
+		tools.names[id] = "%s (%s)" % [tools.names[id], economy.format(data.buildings[id]["cost"])]
+	tools.names[ToolState.BELT] += " (%s)" % economy.format(economy.belt_cost)
+	tools.names[ToolState.SPLITTER] += " (%s)" % economy.format(economy.splitter_cost)
 	add_child(tools)
 	var belts := BeltSystem.new()
 	belts.load_text(FileAccess.get_file_as_string("res://data/belts.json"))
@@ -42,6 +49,7 @@ func _ready() -> void:
 	sim.mode = mode
 	sim.buildings = building_grid
 	sim.belts = belts
+	sim.economy = economy
 	add_child(sim)
 
 	var builder := PlotBuilder.new()
@@ -51,6 +59,7 @@ func _ready() -> void:
 	builder.mode = mode
 	builder.catalog = catalog
 	builder.tools = tools
+	builder.economy = economy
 	add_child(builder)
 
 	# Nach dem PlotBuilder eingefügt, damit es Klicks zuerst bekommt (Gebäude vor Grundstück abreissen).
@@ -66,6 +75,7 @@ func _ready() -> void:
 	docks.tools = tools
 	docks.good_ratio = float(stats_d.get("good_ratio", 0.9))
 	docks.ok_ratio = float(stats_d.get("ok_ratio", 0.5))
+	docks.economy = economy
 	add_child(docks)
 
 	var belt_builder := BeltBuilder.new()
@@ -77,6 +87,7 @@ func _ready() -> void:
 	belt_builder.camera_rig = rig
 	belt_builder.mode = mode
 	belt_builder.tools = tools
+	belt_builder.economy = economy
 	add_child(belt_builder)
 
 	builder.on_plot_removed = func(plot_id: int) -> void:
@@ -88,7 +99,13 @@ func _ready() -> void:
 	saver.plot_builder = builder
 	saver.building_builder = docks
 	saver.belt_builder = belt_builder
+	saver.economy = economy
 	add_child(saver)
+
+	var money := MoneyHud.new()
+	money.economy = economy
+	money.sim = sim
+	add_child(money)
 
 	var banner := ModeBanner.new()
 	banner.mode = mode
