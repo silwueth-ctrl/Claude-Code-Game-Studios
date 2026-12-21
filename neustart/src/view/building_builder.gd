@@ -26,6 +26,7 @@ var _ghost: Node3D
 var _mats: Dictionary = {}
 var _visuals: Dictionary = {}  # Gebäude-id -> Node3D
 var _labels: Dictionary = {}  # Gebäude-id -> Label3D
+var _anims: Dictionary = {}  # Gebäude-id -> AnimationPlayer des Modells (z.B. Entpacker-Wiege)
 var _hover_cell: Vector2i
 var _has_hover: bool = false
 var _right_press_pos: Vector2
@@ -55,6 +56,7 @@ func _process(_delta: float) -> void:
 		_hover_cell = cell
 	_update_ghost()
 	_update_labels()
+	_update_anims()
 
 
 ## Wird vom PlotBuilder gerufen, wenn ein Grundstück abgerissen wird: seine Gebäude verschwinden mit.
@@ -156,6 +158,14 @@ func add_building(type_id: String, rect: Rect2i, plot_id: int, dir: Vector2i) ->
 	var v: Node3D = _make_visual(def, p["rect"], p["dir"], null)
 	add_child(v)
 	_visuals[id] = v
+	var anim_name: String = str(def.get("model_anim", ""))
+	if not anim_name.is_empty():
+		for n: Node in v.find_children("*", "AnimationPlayer", true, false):
+			var ap := n as AnimationPlayer
+			if ap.has_animation(anim_name):
+				ap.assigned_animation = anim_name
+				ap.pause()
+				_anims[id] = ap
 	var label := Label3D.new()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.fixed_size = true  # gleich gross, egal wie weit weg
@@ -185,6 +195,7 @@ func _remove(id: int) -> void:
 		economy.refund_build(float(data.buildings[type_id].get("cost", 0.0)))
 	buildings.remove(id)
 	sim.forget(id)
+	_anims.erase(id)
 	for dict: Dictionary in [_visuals, _labels]:
 		if dict.has(id):
 			(dict[id] as Node).queue_free()
@@ -253,6 +264,23 @@ func _update_labels() -> void:
 					roundi(ratio * 100.0), _state_text(m), _inputs_text(m)]
 			if not mode.is_edit or sim.time > 0.0:
 				l.modulate = _ratio_color(ratio)
+
+
+## Bewegte Teile folgen dem Arbeitsfortschritt: 0 % = Ruhelage, 100 % = Ende der Animation.
+## So läuft die Animation genau so schnell wie die Simulation und steht still, wenn die Maschine wartet.
+func _update_anims() -> void:
+	for id: int in _anims:
+		var ap: AnimationPlayer = _anims[id]
+		var o: Variant = sim.objects.get(id)
+		var ratio: float = 0.0
+		if o is SimUnpacker:
+			ratio = (o as SimUnpacker).progress_ratio()
+		elif o is SimPalletizer:
+			ratio = (o as SimPalletizer).progress_ratio()
+		elif o is SimMachine:
+			ratio = (o as SimMachine).progress_ratio()
+		var anim: Animation = ap.get_animation(ap.assigned_animation)
+		ap.seek(ratio * anim.length, true)
 
 
 ## Zustand in Worten: arbeitet, wartet auf welche Zutat, oder Ausgang voll.

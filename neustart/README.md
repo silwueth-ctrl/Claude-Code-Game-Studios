@@ -31,5 +31,9 @@ Die Datei sorgt dafür, dass das alte Projekt im Repo-Wurzelordner diesen Ordner
 13. Paletten: Spawner für Erz- und Kohle-Paletten, Entpacker, Palettierer, Abgabe;
     Verteiler als Box mit Streifenvorhang; Taste 0 für das zehnte Werkzeug
 14. Bandteile im Mass-Raster: Oberkante 0.7 m, Band 1.2 m, Gestell 1.6 m, Stützbeine, 90°-Kurven
+15. Entpacker als 3D-Modell (Tripo), `model` in buildings.json
+16. Entpacker-Animation: Tripo zerlegt das Modell in Teile, `tools/blender/rig_entpacker.py`
+    macht daraus Gehäuse + Wiege mit Animation "kippen"; die Wiege folgt dem Arbeitsfortschritt
+    (`model_anim` in buildings.json). Tripo-GLB vorher mit `npx gltf-transform dequantize` entpacken.
 
 Nachweise (Screenshots): `production/qa/evidence/`

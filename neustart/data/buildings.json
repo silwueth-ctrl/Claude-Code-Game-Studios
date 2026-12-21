@@ -9,7 +9,7 @@
 		  "buffer": 10 },
 		{ "id": "entpacker", "name": "Entpacker", "kind": "unpacker", "cost": 800, "upkeep_per_min": 10, "size": [2, 2],
 		  "seconds": 2, "buffer": 2, "color": "#c9ccd1",
-		  "model": "res://assets/models/entpacker.glb", "model_front": "+x", "model_fill": 0.9 },
+		  "model": "res://assets/models/entpacker.glb", "model_front": "+x", "model_anim": "kippen", "model_fill": 0.9 },
 		{ "id": "palettierer", "name": "Palettierer", "kind": "palletizer", "cost": 800, "upkeep_per_min": 10, "size": [2, 2],
 		  "seconds": 2, "buffer": 2, "color": "#e4e6e8" },
 		{ "id": "hochofen", "name": "Hochofen", "kind": "machine", "cost": 2000, "upkeep_per_min": 30, "size": [3, 3],
