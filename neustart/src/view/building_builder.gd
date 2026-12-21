@@ -163,7 +163,7 @@ func add_building(type_id: String, rect: Rect2i, plot_id: int, dir: Vector2i) ->
 	label.font_size = 28
 	label.outline_size = 8
 	label.no_depth_test = true
-	label.position = _rect_center(p["rect"], 6.0 if def["kind"] == "machine" else 4.5)
+	label.position = _rect_center(p["rect"], 6.0 if def["kind"] == "machine" or _has_model(def) else 4.5)
 	add_child(label)
 	_labels[id] = label
 	return id
@@ -317,6 +317,8 @@ func _make_visual(def: Dictionary, rect: Rect2i, dir: Vector2i, ghost_mat: Stand
 		_add_box(root, plate, fwd * depth + Vector3(0, 0.7, 0), m.call("port_out"))
 		_add_box(root, plate, -fwd * depth + Vector3(0, 0.7, 0), m.call("port_in"))
 		_add_arrow(root, Vector2(dir), 3.15, m.call("arrow"))
+	elif _has_model(def):
+		_add_model(root, def, dir, sx, sz, ghost_mat)
 	elif kind == "unpacker" or kind == "palletizer":
 		_make_packer(root, def, dir, sx, sz, ghost_mat)
 	else:
@@ -336,6 +338,57 @@ func _make_visual(def: Dictionary, rect: Rect2i, dir: Vector2i, ghost_mat: Stand
 			else:
 				_add_box(root, Vector3(0.9, 0.9, 0.9), top + Vector3(0, 0.45, 0), pm)
 	return root
+
+
+## Gibt es für dieses Gebäude ein 3D-Modell, das sich laden lässt?
+func _has_model(def: Dictionary) -> bool:
+	var path: String = str(def.get("model", ""))
+	return not path.is_empty() and ResourceLoader.exists(path)
+
+
+## Setzt das 3D-Modell eines Gebäudes ein: steht auf dem Boden, füllt model_fill der Grundfläche,
+## sein Ausgang (model_front) zeigt in Flussrichtung. Darüber der Flusspfeil.
+## ghost_mat != null: alle Teile durchsichtig als Vorschau.
+func _add_model(root: Node3D, def: Dictionary, dir: Vector2i, sx: float, sz: float,
+		ghost_mat: StandardMaterial3D) -> void:
+	var scene := load(str(def["model"])) as PackedScene
+	var model: Node3D = scene.instantiate()
+	var meshes: Array[Node] = model.find_children("*", "MeshInstance3D", true, false)
+	var box := AABB()
+	for i in meshes.size():
+		var mi := meshes[i] as MeshInstance3D
+		var a: AABB = _transform_in(mi, model) * mi.get_aabb()
+		box = a if i == 0 else box.merge(a)
+		if ghost_mat:
+			mi.material_override = ghost_mat
+	# Ausgang des Modells auf die lokale +x-Achse drehen
+	var front: String = str(def.get("model_front", "+x"))
+	var turn: float = {"+x": 0.0, "-z": -PI / 2.0, "-x": PI, "+z": PI / 2.0}.get(front, 0.0)
+	var holder := Node3D.new()
+	holder.rotation.y = atan2(-float(dir.y), float(dir.x))
+	var inner := Node3D.new()
+	inner.rotation.y = turn
+	var fill: float = float(def.get("model_fill", 0.9))
+	var footprint: float = maxf(box.size.x, box.size.z)
+	var s: float = minf(sx, sz) * fill / maxf(footprint, 0.001)
+	inner.scale = Vector3.ONE * s
+	var c: Vector3 = box.get_center()
+	model.position = Vector3(-c.x, -box.position.y, -c.z)
+	inner.add_child(model)
+	holder.add_child(inner)
+	root.add_child(holder)
+	_add_arrow(root, Vector2(dir), box.size.y * s + 0.6, ghost_mat if ghost_mat else _mats["arrow"])
+
+
+## Transformation eines Knotens relativ zu einem Vorfahren (ohne Szenenbaum).
+func _transform_in(node: Node3D, ancestor: Node3D) -> Transform3D:
+	var t: Transform3D = Transform3D.IDENTITY
+	var n: Node = node
+	while n != null and n != ancestor:
+		if n is Node3D:
+			t = (n as Node3D).transform * t
+		n = n.get_parent()
+	return t
 
 
 ## Grey-Box für Entpacker (Kasten mit Greifarm) und Palettierer (Portal mit Schlitten über einer Palette).
