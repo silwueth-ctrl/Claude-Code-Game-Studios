@@ -1,0 +1,52 @@
+## Kleiner Hilfe-Text oben links mit der Kamera-Steuerung. H blendet ihn aus und ein.
+class_name ControlsHelp
+extends CanvasLayer
+
+const HELP_TEXT: String = """Kamera
+Mausrad: zoomen
+Mitteltaste ziehen: drehen und neigen
+Rechtsklick ziehen: verschieben
+WASD / Pfeile: verschieben
+Q / E: drehen
+H: Hilfe aus/ein
+
+Bauen (nur im Edit-Modus)
+Tab: Edit / Live wechseln
+1 bis 9 und 0: Werkzeug wählen (Leiste unten)
+Grundstück: Linksklick halten und ziehen (Esc bricht ab)
+Spawner (Erz-/Kohle-Paletten) und Abgabe: Linksklick am Rand eines Grundstücks
+Entpacker, Palettierer, Maschinen: Linksklick im Grundstück, R dreht
+   Entpacker: Palette hinten rein, Ware vorne raus
+   Palettierer: Ware hinten rein (10 gleiche = 1 Palette), Palette vorne raus
+Förderband: ziehen = Gerade, am Bandende ansetzen = Kurve
+   einzelner Klick baut ein Stück, R dreht es
+Verteiler (Box mit Vorhängen): Klick auf ein Band, teilt nach vorne, links, rechts auf
+Rechtsklick oder Entf: abreissen (Gebäude zuerst, dann Grundstück)
+
+Geld
+Bauen kostet Geld (Preise in der Werkzeugleiste), Abreissen gibt es zurück
+Spawner kaufen Paletten ein, die Abgabe verkauft alles (auch Paletten)
+Gebäude und Bänder kosten Unterhalt pro Minute (nur im Live-Modus)
+Rot = zu wenig Geld. Im Minus läuft alles weiter, nur bauen geht nicht
+
+Spielstand
+Speichert automatisch und beim Schliessen
+Strg+S: jetzt speichern
+Strg+N: neue leere Karte (alter Stand wird gesichert)"""
+
+var _label: Label
+
+
+func _ready() -> void:
+	_label = Label.new()
+	_label.text = HELP_TEXT
+	_label.position = Vector2(16, 12)
+	_label.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+	_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
+	add_child(_label)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key != null and key.pressed and not key.echo and key.physical_keycode == KEY_H:
+		_label.visible = not _label.visible

@@ -1,0 +1,6 @@
+{
+	"_info": "Förderband Mk I. Jedes Band transportiert gleich viel, egal wie lang. speed = Zellen pro Sekunde, spacing = Mindestabstand zwischen zwei Stück in Zellen. Durchsatz = speed / spacing * 60 Stück pro Minute. splitter_model = 3D-Modell des Verteilers.",
+	"speed_cells_per_s": 1.5,
+	"spacing_cells": 0.5,
+	"splitter_model": "res://assets/models/verteiler.glb"
+}

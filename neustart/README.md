@@ -1,0 +1,47 @@
+# Wirtschaftsspiel – Neustart
+
+Neuer, sauberer Godot-4.7.2-Projektordner für den Neustart. Das Konzept bleibt `design/CONCEPT.md`. Der alte Code im Repo bleibt als Archiv.
+
+## Öffnen und testen
+
+- In Godot 4.7.2 „Importieren“ und `neustart/project.godot` wählen, dann F5.
+- Tests: `godot --headless --path neustart -s res://tests/run_tests.gd`
+
+## Warum `.gdignore`?
+
+Die Datei sorgt dafür, dass das alte Projekt im Repo-Wurzelordner diesen Ordner ignoriert (sonst kollidieren Klassennamen). Öffnet man `neustart/` selbst als Projekt, funktioniert alles normal.
+
+## Stand (Grey-Box-Kern)
+
+1. Kamera und Raster
+2. Grundstücke frei als Rechteck aufziehen (4 bis 30 Zellen pro Seite)
+3. Docks (Eingang/Ausgang) am Grundstücksrand
+4. Hochofen (Eisenerz → Eisen)
+5. Förderbänder als Geraden, automatische Kurven
+6. Soll/Ist-Anzeige mit Ampel
+
+## Kette mit Kohle und mehr
+
+7. Hochofen braucht Eisenerz und Kohle, eigenes Kohle-Dock
+8. Stahlwerk (Eisen + Kohle -> Stahl)
+9. Verteiler (teilt ein Band auf, entscheidet in der Zellmitte)
+10. Speichern und Laden (Aufbau, Ware, Inhalt der Gebäude)
+11. Geld (Baukosten, Einkauf am Eingang, Verkauf am Ausgang, Kontostand)
+12. Unterhalt pro Gebäude und Band
+13. Paletten: Spawner für Erz- und Kohle-Paletten, Entpacker, Palettierer, Abgabe;
+    Verteiler als Box mit Streifenvorhang; Taste 0 für das zehnte Werkzeug
+14. Bandteile im Mass-Raster: Oberkante 0.7 m, Band 1.2 m, Gestell 1.6 m, Stützbeine, 90°-Kurven
+15. Entpacker als 3D-Modell (Tripo), `model` in buildings.json
+16. Entpacker-Animation: Tripo zerlegt das Modell in Teile, `tools/blender/rig_entpacker.py`
+    macht daraus Gehäuse + Wiege mit Animation "kippen"; die Wiege folgt dem Arbeitsfortschritt
+    (`model_anim` in buildings.json). Tripo-GLB vorher mit `npx gltf-transform dequantize` entpacken.
+17. Alle Assets aus Tripo (Text zu 3D, texturiert): Spawner, Entpacker, Palettierer, Hochofen, Stahlwerk,
+    Abgabe, Verteiler, Waren und Paletten (`assets/models/waren/`). Maschinen enthalten keine Paletten:
+    Paletten sind eigene Modelle und fahren über `model_slot` in die Maschinen (Entpacker: hinein und
+    mitkippen, Palettierer: leere oder fertige Palette, Spawner: nächste Palette an der Rampe).
+    Animationen mit `tools/blender/rig.py <ein.glb> <aus.glb> tools/blender/rigs/<name>.json`
+    (Entpacker kippen, Palettierer schieben, Hochofen beschicken, Stahlwerk kippen), Waren mit
+    `tools/blender/normalize.py`. Ware auf Bändern als Modell (`model` in products.json),
+    Verteiler-Modell über `splitter_model` in belts.json.
+
+Nachweise (Screenshots): `production/qa/evidence/`

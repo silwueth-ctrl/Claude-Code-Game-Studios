@@ -1,0 +1,3 @@
+{"groups": {"Konverter": {"names": ["tripo_part_2","tripo_part_9","tripo_part_6","tripo_part_12","tripo_part_15"]}},
+ "pivot": {"Konverter": [0.0,0.0,0.15]},
+ "anim": {"action": "kippen", "frames": 121, "tracks": [{"obj":"Konverter","path":"rotation_euler","axis":1,"keys":[[1,0],[60,0],[80,45],[100,45],[121,0]]}]}}

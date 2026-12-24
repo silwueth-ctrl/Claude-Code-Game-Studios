@@ -1,0 +1,21 @@
+{
+	"_info": "Alle Waren. color = Farbe der Grey-Box-Würfel, model = 3D-Modell (GLB), sonst Würfel. price = Verkauf an der Abgabe, buy = Einkauf am Spawner. pallet = diese Ware ist eine Palette mit count Stück von of (Entpacker packt aus, Palettierer packt ein).",
+	"products": [
+		{ "id": "eisenerz", "name": "Eisenerz", "color": "#8a5a44", "price": 1, "buy": 2, "model": "res://assets/models/waren/eisenerz.glb" },
+		{ "id": "kohle", "name": "Kohle", "color": "#2b2b2b", "price": 1, "buy": 1, "model": "res://assets/models/waren/kohle.glb" },
+		{ "id": "eisen", "name": "Eisen", "color": "#b8c0c8", "price": 10, "model": "res://assets/models/waren/eisen.glb" },
+		{ "id": "stahl", "name": "Stahl", "color": "#4f7fa8", "price": 25, "model": "res://assets/models/waren/stahl.glb" },
+		{ "id": "palette_eisenerz", "name": "Erz-Palette", "color": "#8a5a44", "price": 10, "buy": 20,
+		  "pallet": { "of": "eisenerz", "count": 10 },
+		  "model": "res://assets/models/waren/palette_eisenerz.glb" },
+		{ "id": "palette_kohle", "name": "Kohle-Palette", "color": "#2b2b2b", "price": 10, "buy": 10,
+		  "pallet": { "of": "kohle", "count": 10 },
+		  "model": "res://assets/models/waren/palette_kohle.glb" },
+		{ "id": "palette_eisen", "name": "Eisen-Palette", "color": "#b8c0c8", "price": 100,
+		  "pallet": { "of": "eisen", "count": 10 },
+		  "model": "res://assets/models/waren/palette_eisen.glb" },
+		{ "id": "palette_stahl", "name": "Stahl-Palette", "color": "#4f7fa8", "price": 250,
+		  "pallet": { "of": "stahl", "count": 10 },
+		  "model": "res://assets/models/waren/palette_stahl.glb" }
+	]
+}

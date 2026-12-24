@@ -1,0 +1,31 @@
+{
+	"_info": "Baubare Gebäude in Werkzeug-Reihenfolge (Taste 2, 3, 4 ...). size = [Breite, Tiefe] in Zellen. edge = muss am Grundstücksrand stehen. rate_per_min = Lieferrate eines Spawners (Paletten pro Minute). recipe.in/out = Stück pro Durchgang, seconds = Dauer eines Durchgangs. buffer = Plätze pro Puffer. color/chimneys = Grey-Box-Aussehen einer Maschine. model = 3D-Modell (GLB) statt Grey-Box, model_front = Achse, in die der Ausgang des Modells zeigt (+x, -x, +z, -z), model_fill = Anteil der Grundfläche, den das Modell ausfüllt, model_anim = Animation, die mit dem Arbeitsfortschritt läuft, model_slot = Platz für eine Palette im Modell (node = Teil, an dem sie hängt, pos/size in Modell-Einheiten, enter = von wo sie hineinfährt, empty = Modell, wenn keine Ware da ist). cost = Baupreis. upkeep_per_min = laufende Kosten pro Minute (nur im Live-Modus, auch wenn die Maschine wartet). Entpacker: seconds = Zeit pro Palette, buffer = Paletten im Eingang. Palettierer: seconds = Zeit pro Palette, buffer = fertige Paletten im Ausgang.",
+	"buildings": [
+		{ "id": "dock_in", "name": "Spawner Erz-Paletten", "kind": "dock_in", "cost": 500, "upkeep_per_min": 10, "size": [2, 2], "edge": true,
+		  "product": "palette_eisenerz", "rate_per_min": 3, "buffer": 3,
+		  "model": "res://assets/models/spawner.glb", "model_front": "+x", "model_fill": 0.9,
+		  "model_slot": { "pos": [0.33, 0.0, 0.0], "size": 0.3 } },
+		{ "id": "dock_in_kohle", "name": "Spawner Kohle-Paletten", "kind": "dock_in", "cost": 500, "upkeep_per_min": 10, "size": [2, 2], "edge": true,
+		  "product": "palette_kohle", "rate_per_min": 3, "buffer": 3,
+		  "model": "res://assets/models/spawner.glb", "model_front": "+x", "model_fill": 0.9,
+		  "model_slot": { "pos": [0.33, 0.0, 0.0], "size": 0.3 } },
+		{ "id": "dock_out", "name": "Abgabe", "kind": "dock_out", "cost": 300, "upkeep_per_min": 5, "size": [2, 2], "edge": true,
+		  "buffer": 10, "model": "res://assets/models/abgabe.glb", "model_front": "-x", "model_fill": 0.9 },
+		{ "id": "entpacker", "name": "Entpacker", "kind": "unpacker", "cost": 800, "upkeep_per_min": 10, "size": [2, 2],
+		  "seconds": 2, "buffer": 2, "color": "#c9ccd1",
+		  "model": "res://assets/models/entpacker.glb", "model_front": "+z", "model_anim": "kippen", "model_fill": 0.9,
+		  "model_slot": { "node": "Wiege", "pos": [-0.1, -0.19, 0.04], "size": 0.36, "enter": [0, 0, -0.6] } },
+		{ "id": "palettierer", "name": "Palettierer", "kind": "palletizer", "cost": 800, "upkeep_per_min": 10, "size": [2, 2],
+		  "seconds": 2, "buffer": 2, "color": "#e4e6e8",
+		  "model": "res://assets/models/palettierer.glb", "model_front": "+x", "model_anim": "schieben", "model_fill": 0.9,
+		  "model_slot": { "pos": [-0.08, -0.1, 0.02], "size": 0.36, "empty": "res://assets/models/waren/palette_leer.glb" } },
+		{ "id": "hochofen", "name": "Hochofen", "kind": "machine", "cost": 2000, "upkeep_per_min": 30, "size": [3, 3],
+		  "recipe": { "in": { "eisenerz": 2, "kohle": 1 }, "out": { "eisen": 1 }, "seconds": 4 }, "buffer": 10,
+		  "color": "#8c8e92", "chimneys": 1,
+		  "model": "res://assets/models/hochofen.glb", "model_front": "+x", "model_anim": "beschicken", "model_fill": 0.9 },
+		{ "id": "stahlwerk", "name": "Stahlwerk", "kind": "machine", "cost": 3000, "upkeep_per_min": 40, "size": [3, 3],
+		  "recipe": { "in": { "eisen": 1, "kohle": 1 }, "out": { "stahl": 1 }, "seconds": 4 }, "buffer": 10,
+		  "color": "#6f7f8f", "chimneys": 2,
+		  "model": "res://assets/models/stahlwerk.glb", "model_front": "+x", "model_anim": "kippen", "model_fill": 0.9 }
+	]
+}
