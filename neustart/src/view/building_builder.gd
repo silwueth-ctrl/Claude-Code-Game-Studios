@@ -27,6 +27,8 @@ var _mats: Dictionary = {}
 var _visuals: Dictionary = {}  # Gebäude-id -> Node3D
 var _labels: Dictionary = {}  # Gebäude-id -> Label3D
 var _anims: Dictionary = {}  # Gebäude-id -> AnimationPlayer des Modells (z.B. Entpacker-Wiege)
+var _slots: Dictionary = {}  # Gebäude-id -> {"holder", "base", "enter", "size", "empty", "shown"}
+var _scenes: Dictionary = {}  # Pfad -> PackedScene (Zwischenspeicher für Paletten-Modelle)
 var _hover_cell: Vector2i
 var _has_hover: bool = false
 var _right_press_pos: Vector2
@@ -57,6 +59,7 @@ func _process(_delta: float) -> void:
 	_update_ghost()
 	_update_labels()
 	_update_anims()
+	_update_slots()
 
 
 ## Wird vom PlotBuilder gerufen, wenn ein Grundstück abgerissen wird: seine Gebäude verschwinden mit.
@@ -166,6 +169,7 @@ func add_building(type_id: String, rect: Rect2i, plot_id: int, dir: Vector2i) ->
 				ap.assigned_animation = anim_name
 				ap.pause()
 				_anims[id] = ap
+	_setup_slot(id, def, v)
 	var label := Label3D.new()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.fixed_size = true  # gleich gross, egal wie weit weg
@@ -196,6 +200,7 @@ func _remove(id: int) -> void:
 	buildings.remove(id)
 	sim.forget(id)
 	_anims.erase(id)
+	_slots.erase(id)
 	for dict: Dictionary in [_visuals, _labels]:
 		if dict.has(id):
 			(dict[id] as Node).queue_free()
@@ -283,6 +288,75 @@ func _update_anims() -> void:
 		ap.seek(ratio * anim.length, true)
 
 
+## Platz für eine Palette im Modell (model_slot in buildings.json): ein Halter am Knoten "node"
+## (z.B. an der Wiege, damit die Palette mitkippt), Lage "pos" und Grösse "size" in Modell-Einheiten.
+func _setup_slot(id: int, def: Dictionary, visual: Node3D) -> void:
+	var slot: Variant = def.get("model_slot")
+	if not (slot is Dictionary) or not visual.has_meta("model"):
+		return
+	var model: Node3D = visual.get_meta("model")
+	var target: Node3D = model
+	var node_name: String = str(slot.get("node", ""))
+	if not node_name.is_empty():
+		var found: Node = model.find_child(node_name, true, false)
+		if found is Node3D:
+			target = found
+	var pos: Vector3 = _vec3(slot.get("pos", [0, 0, 0]))
+	var rest: Transform3D = _transform_in(target, model) if target != model else Transform3D.IDENTITY
+	var holder := Node3D.new()
+	holder.position = rest.affine_inverse() * pos
+	target.add_child(holder)
+	_slots[id] = {"holder": holder, "base": holder.position,
+			"enter": rest.basis.inverse() * _vec3(slot.get("enter", [0, 0, 0])),
+			"size": float(slot.get("size", 0.5)), "empty": str(slot.get("empty", "")), "shown": ""}
+
+
+## Zeigt in jedem Platz die passende Palette: Entpacker die Palette, die gerade ausgepackt wird
+## (sie fährt am Anfang hinein), Palettierer eine leere oder die fertige Palette, Spawner die nächste.
+func _update_slots() -> void:
+	for id: int in _slots:
+		var sl: Dictionary = _slots[id]
+		var o: Variant = sim.objects.get(id)
+		var want: String = ""
+		var enter: float = 1.0
+		if o is SimUnpacker:
+			var u := o as SimUnpacker
+			want = _model_of(u.current_pallet())
+			enter = clampf(u.progress_ratio() / 0.2, 0.0, 1.0)
+		elif o is SimPalletizer:
+			var pz := o as SimPalletizer
+			if pz.state() != SimPalletizer.STATE_WAITING and pz.targets.has(pz.current):
+				want = _model_of(str(pz.targets[pz.current]["pallet"]))
+			else:
+				want = str(sl["empty"])
+		elif o is SimDock:
+			var d := o as SimDock
+			if d.is_input and d.buffer > 0:
+				want = _model_of(d.product_id)
+		var holder: Node3D = sl["holder"]
+		if want != sl["shown"]:
+			for c: Node in holder.get_children():
+				c.queue_free()
+			if not want.is_empty() and ResourceLoader.exists(want):
+				if not _scenes.has(want):
+					_scenes[want] = load(want)
+				var inst: Node3D = (_scenes[want] as PackedScene).instantiate()
+				inst.scale = Vector3.ONE * float(sl["size"])
+				holder.add_child(inst)
+			sl["shown"] = want
+		holder.position = (sl["base"] as Vector3) + (sl["enter"] as Vector3) * (1.0 - enter)
+
+
+func _model_of(product_id: String) -> String:
+	return str(data.products.get(product_id, {}).get("model", ""))
+
+
+func _vec3(v: Variant) -> Vector3:
+	if v is Array and (v as Array).size() == 3:
+		return Vector3(float(v[0]), float(v[1]), float(v[2]))
+	return Vector3.ZERO
+
+
 ## Zustand in Worten: arbeitet, wartet auf welche Zutat, oder Ausgang voll.
 func _state_text(m: SimMachine) -> String:
 	match m.state():
@@ -320,7 +394,7 @@ func _make_visual(def: Dictionary, rect: Rect2i, dir: Vector2i, ghost_mat: Stand
 	var kind: String = def["kind"]
 	var m := func(key: String) -> StandardMaterial3D: return ghost_mat if ghost_mat else _mats[key]
 
-	if kind == "machine":
+	if kind == "machine" and not _has_model(def):
 		var body: StandardMaterial3D = ghost_mat if ghost_mat else _machine_mat(def)
 		_add_box(root, Vector3(sx * 0.9, 3.0, sz * 0.9), Vector3(0, 1.5, 0), body)
 		# Kamine aus den Daten, damit man die Maschinen auseinanderhält (Hochofen 1, Stahlwerk 2)
@@ -405,6 +479,7 @@ func _add_model(root: Node3D, def: Dictionary, dir: Vector2i, sx: float, sz: flo
 	inner.add_child(model)
 	holder.add_child(inner)
 	root.add_child(holder)
+	root.set_meta("model", model)
 	_add_arrow(root, Vector2(dir), box.size.y * s + 0.6, ghost_mat if ghost_mat else _mats["arrow"])
 
 
@@ -505,6 +580,7 @@ func _add_arrow(parent: Node3D, flow: Vector2, y: float, mat: StandardMaterial3D
 	arrow.material_override = mat
 	arrow.position.y = y
 	arrow.rotation = Vector3(PI / 2.0, 0.0, 0.0)  # liegt flach, Spitze nach +z
+	arrow.scale = Vector3(1.0, 1.0, 0.12)  # flacher Pfeil statt dicker Pyramide
 	var holder := Node3D.new()
 	holder.rotation.y = atan2(flow.x, flow.y)
 	holder.add_child(arrow)

@@ -1,5 +1,5 @@
 ## Einstieg der Grey-Box: baut Licht, Boden-Raster, Kamera, Bauen und Anzeigen auf.
-## Schritt 13: Paletten (Spawner, Entpacker, Palettierer, Abgabe) und Verteiler-Box.
+## Schritt 17: Alle Gebäude, Paletten und Waren als 3D-Modelle (Tripo), animiert nach Sim-Zustand.
 extends Node3D
 
 ## Kantenlänge einer Rasterzelle in Metern (Konzept: 2 x 2 m).
@@ -90,6 +90,9 @@ func _ready() -> void:
 	belt_builder.mode = mode
 	belt_builder.tools = tools
 	belt_builder.economy = economy
+	var belt_cfg: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/belts.json"))
+	if belt_cfg is Dictionary:
+		belt_builder.splitter_model = str((belt_cfg as Dictionary).get("splitter_model", ""))
 	add_child(belt_builder)
 
 	builder.on_plot_removed = func(plot_id: int) -> void:

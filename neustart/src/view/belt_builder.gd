@@ -2,7 +2,8 @@
 ## Setzt eine neue Gerade an einem bestehenden Band an, wird diese Stelle automatisch zur Kurve.
 ## Ein einzelner Klick baut ein Stück in Richtung R. Abreissen mit Rechtsklick oder Entf.
 ## Verteiler (eigenes Werkzeug): Klick setzt einen Verteiler, auf einem Band wird es zum Verteiler.
-## Zeichnet auch die Ware auf allen Bändern: kleine Würfel, Paletten als Holzpalette mit Ladung.
+## Zeichnet auch die Ware auf allen Bändern: mit 3D-Modell (products.json "model"), sonst als
+## Würfel bzw. Holzpalette mit Ladung. Der Verteiler nutzt splitter_model, wenn es das Modell gibt.
 class_name BeltBuilder
 extends Node3D
 
@@ -51,6 +52,9 @@ var _rotation: int = 0
 var _right_press_pos: Vector2
 var _split_mat: StandardMaterial3D
 var economy: Economy
+## 3D-Modell des Verteilers (aus data/belts.json), "" = Grey-Box.
+var splitter_model: String = ""
+var _model_mms: Dictionary = {}  # Ware -> MultiMeshInstance3D mit ihrem Modell (null = kein Modell)
 
 
 func _ready() -> void:
@@ -355,6 +359,8 @@ func _legs(parent: Node3D, side: Vector3, mat: StandardMaterial3D) -> void:
 ## Verteiler: kleine Box auf einer Zelle mit Öffnungen auf allen vier Seiten,
 ## in jeder Öffnung hängt ein Vorhang aus Kunststoff-Streifen. Ein kleiner Pfeil oben zeigt den Einlauf.
 func _make_splitter(cell: Vector2i, dir: Vector2i, ghost_mat: StandardMaterial3D) -> Node3D:
+	if not splitter_model.is_empty() and ResourceLoader.exists(splitter_model):
+		return _make_splitter_model(cell, dir, ghost_mat)
 	var root := Node3D.new()
 	root.position = _cell_center(cell, 0.0)
 	var body: StandardMaterial3D = ghost_mat if ghost_mat else _split_mat
@@ -405,6 +411,41 @@ func _make_splitter(cell: Vector2i, dir: Vector2i, ghost_mat: StandardMaterial3D
 	return root
 
 
+## Verteiler als 3D-Modell: füllt 90 % der Zelle, steht auf dem Boden, Pfeil auf dem Dach.
+func _make_splitter_model(cell: Vector2i, dir: Vector2i, ghost_mat: StandardMaterial3D) -> Node3D:
+	var root := Node3D.new()
+	root.position = _cell_center(cell, 0.0)
+	var model: Node3D = (load(splitter_model) as PackedScene).instantiate()
+	var box := AABB()
+	var meshes: Array[Node] = model.find_children("*", "MeshInstance3D", true, false)
+	for i in meshes.size():
+		var mi := meshes[i] as MeshInstance3D
+		box = mi.get_aabb() if i == 0 else box.merge(mi.get_aabb())
+		if ghost_mat:
+			mi.material_override = ghost_mat
+	var s: float = cell_size * 0.9 / maxf(maxf(box.size.x, box.size.z), 0.001)
+	var c: Vector3 = box.get_center()
+	model.position = Vector3(-c.x, -box.position.y, -c.z) * s
+	model.scale = Vector3.ONE * s
+	root.add_child(model)
+	var chevron := MeshInstance3D.new()
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.0
+	cone.bottom_radius = 0.4
+	cone.height = 0.7
+	cone.radial_segments = 3
+	chevron.mesh = cone
+	chevron.material_override = ghost_mat if ghost_mat else _chevron_mat
+	chevron.rotation = Vector3(PI / 2.0, 0.0, 0.0)
+	chevron.scale = Vector3(1.0, 1.0, 0.15)
+	chevron.position = Vector3(0, box.size.y * s + 0.05, 0)
+	var holder := Node3D.new()
+	holder.rotation.y = atan2(float(dir.x), float(dir.y))
+	holder.add_child(chevron)
+	root.add_child(holder)
+	return root
+
+
 func _add_box_to(parent: Node3D, size: Vector3, pos: Vector3, mat: StandardMaterial3D) -> void:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
@@ -437,6 +478,7 @@ func _draw_items() -> void:
 	var loose_col: Array[Color] = []
 	var pal: Array[Vector3] = []
 	var pal_col: Array[Color] = []
+	var modeled: Dictionary = {}  # Ware -> Array[Transform3D]
 	for cell: Vector2i in belts.cells:
 		var belt: Dictionary = belts.cells[cell]
 		var dir := Vector2(belt["dir"] as Vector2i)
@@ -450,13 +492,28 @@ func _draw_items() -> void:
 			var base := _cell_center(cell, BELT_HEIGHT) + Vector3(offset.x, 0.0, offset.y)
 			var pid: String = str(it["p"])
 			var prod: Dictionary = data.products.get(pid, {})
-			if not str(prod.get("pallet_of", "")).is_empty():
+			var flow: Vector2 = in_dir if t < 0.5 else out_dir
+			if _model_mm(pid) != null:
+				var size: float = PALLET_SIZE if data.is_pallet(pid) else 1.0
+				var basis := Basis(Vector3.UP, atan2(-flow.y, flow.x)).scaled(Vector3.ONE * size)
+				if not modeled.has(pid):
+					modeled[pid] = []
+				(modeled[pid] as Array).append(Transform3D(basis, base))
+			elif not str(prod.get("pallet_of", "")).is_empty():
 				pal.append(base)
 				var inner: Dictionary = data.products.get(str(prod["pallet_of"]), prod)
 				pal_col.append(inner.get("color", Color.GRAY))
 			else:
 				loose.append(Transform3D(Basis(), base + Vector3(0, ITEM_SIZE * 0.5, 0)))
 				loose_col.append(prod.get("color", Color.GRAY))
+	for pid: String in _model_mms:
+		var mmi: MultiMeshInstance3D = _model_mms[pid]
+		if mmi == null:
+			continue
+		var list: Array = modeled.get(pid, [])
+		mmi.multimesh.instance_count = list.size()
+		for i in list.size():
+			mmi.multimesh.set_instance_transform(i, list[i])
 	var mm: MultiMesh = _items.multimesh
 	mm.instance_count = loose.size()
 	for i in loose.size():
@@ -471,6 +528,28 @@ func _draw_items() -> void:
 		pm.set_instance_color(i, Color.WHITE)
 		lm.set_instance_transform(i, Transform3D(Basis(), pal[i] + Vector3(0, PALLET_HEIGHT + LOAD_HEIGHT * 0.5, 0)))
 		lm.set_instance_color(i, pal_col[i])
+
+
+## MultiMesh mit dem 3D-Modell einer Ware (einmal geladen), oder null, wenn sie keins hat.
+## Die Modelle sind normiert: Mitte unten im Ursprung, Paletten 1 m breit.
+func _model_mm(pid: String) -> MultiMeshInstance3D:
+	if _model_mms.has(pid):
+		return _model_mms[pid]
+	var mmi: MultiMeshInstance3D = null
+	var path: String = str(data.products.get(pid, {}).get("model", ""))
+	if not path.is_empty() and ResourceLoader.exists(path):
+		var inst: Node = (load(path) as PackedScene).instantiate()
+		var meshes: Array[Node] = inst.find_children("*", "MeshInstance3D", true, false)
+		if not meshes.is_empty():
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = (meshes[0] as MeshInstance3D).mesh
+			mmi = MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			add_child(mmi)
+		inst.free()
+	_model_mms[pid] = mmi
+	return mmi
 
 
 func _cell_center(cell: Vector2i, y: float) -> Vector3:

@@ -35,5 +35,13 @@ Die Datei sorgt dafür, dass das alte Projekt im Repo-Wurzelordner diesen Ordner
 16. Entpacker-Animation: Tripo zerlegt das Modell in Teile, `tools/blender/rig_entpacker.py`
     macht daraus Gehäuse + Wiege mit Animation "kippen"; die Wiege folgt dem Arbeitsfortschritt
     (`model_anim` in buildings.json). Tripo-GLB vorher mit `npx gltf-transform dequantize` entpacken.
+17. Alle Assets aus Tripo (Text zu 3D, texturiert): Spawner, Entpacker, Palettierer, Hochofen, Stahlwerk,
+    Abgabe, Verteiler, Waren und Paletten (`assets/models/waren/`). Maschinen enthalten keine Paletten:
+    Paletten sind eigene Modelle und fahren über `model_slot` in die Maschinen (Entpacker: hinein und
+    mitkippen, Palettierer: leere oder fertige Palette, Spawner: nächste Palette an der Rampe).
+    Animationen mit `tools/blender/rig.py <ein.glb> <aus.glb> tools/blender/rigs/<name>.json`
+    (Entpacker kippen, Palettierer schieben, Hochofen beschicken, Stahlwerk kippen), Waren mit
+    `tools/blender/normalize.py`. Ware auf Bändern als Modell (`model` in products.json),
+    Verteiler-Modell über `splitter_model` in belts.json.
 
 Nachweise (Screenshots): `production/qa/evidence/`

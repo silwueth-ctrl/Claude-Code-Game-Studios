@@ -3,7 +3,8 @@ class_name DataRegistry
 extends RefCounted
 
 ## id -> {"id", "name", "color": Color, "price": Verkauf, "buy": Einkauf,
-##        "pallet_of": Inhalt einer Palette ("" = keine Palette), "pallet_count": Stück pro Palette}
+##        "pallet_of": Inhalt einer Palette ("" = keine Palette), "pallet_count": Stück pro Palette,
+##        "model": 3D-Modell (GLB) für Band und Maschinen, "" = Grey-Box-Würfel}
 var products: Dictionary = {}
 ## id -> {"id", "name", "kind", "size": Vector2i, "edge": bool, ...weitere Felder aus der Datei}
 var buildings: Dictionary = {}
@@ -27,7 +28,7 @@ func load_products_text(text: String) -> bool:
 			products[str(e["id"])] = {"id": str(e["id"]), "name": str(e.get("name", e["id"])),
 					"color": Color.from_string(str(e.get("color", "#cccccc")), Color.GRAY),
 					"price": float(e.get("price", 0.0)), "buy": float(e.get("buy", 0.0)),
-					"pallet_of": "", "pallet_count": 0}
+					"pallet_of": "", "pallet_count": 0, "model": str(e.get("model", ""))}
 			var pal: Variant = e.get("pallet")
 			if pal is Dictionary and pal.has("of"):
 				products[str(e["id"])]["pallet_of"] = str(pal["of"])

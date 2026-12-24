@@ -56,6 +56,11 @@ func tick(dt: float) -> void:
 		_progress = 0.0
 
 
+## Palette, die gerade ausgepackt wird, oder "".
+func current_pallet() -> String:
+	return _current
+
+
 ## Ware, die bereit fürs Band ist, oder "".
 func ready_product() -> String:
 	return out_product if out_count > 0 else ""
