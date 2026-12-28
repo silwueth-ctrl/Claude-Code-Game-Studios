@@ -90,5 +90,10 @@ Die Datei sorgt dafür, dass das alte Projekt im Repo-Wurzelordner diesen Ordner
     Ausgänge) im Baumenü und beim Verweilen der Maus über einem Gebäude. Töne für Bauen, Abreissen
     und Alarm (Konto im Minus, Maschine lange "Ausgang voll"), Werte in `data/sounds.json`,
     WAV-Dateien aus `tools/audio/sfx.py`.
+30. Gesamtprüfung Phase 0: `tests/integration/end_products_test.gd` prüft, dass alle sieben
+    Endprodukte (Elektroauto, Auto, Smartphone, PC, Windkraftanlage, Flugzeug, Frachtschiff) aus den
+    Spawnern herstellbar sind, und lässt jede Kette mit echten Simulations-Maschinen laufen, bis das
+    Endprodukt fertig ist. Konsole: `/kette <ware> [pro Min]` zeigt alle nötigen Maschinen und
+    Rohstoffe, z.B. `/kette pc 1`.
 
 Nachweise (Screenshots): `production/qa/evidence/`

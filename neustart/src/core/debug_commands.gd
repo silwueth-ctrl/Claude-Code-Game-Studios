@@ -28,6 +28,7 @@ const HELP: Array[String] = [
 	"/debugstats  Puffer und Durchgänge an allen Maschinen",
 	"/showbottlenecks  Engpässe rot markieren",
 	"/god  unbegrenzt Geld, gratis bauen, alles frei",
+	"/kette <ware> [pro Min]  ganze Lieferkette: Maschinen und Rohstoffe",
 	"/help  diese Liste",
 ]
 
@@ -42,6 +43,12 @@ func execute(line: String) -> String:
 	match cmd:
 		"help":
 			return "\n".join(HELP)
+		"kette":
+			if args.is_empty():
+				return "Aufruf: /kette <ware> [pro Min], z.B. /kette auto 1"
+			var rate: float = float(args[1]) if args.size() > 1 and args[1].is_valid_float() else 1.0
+			var pid: String = find_product(args[0])
+			return ChainPlanner.describe(data, pid if not pid.is_empty() else args[0], rate)
 		"money":
 			if args.is_empty():
 				return "Aufruf: /money <betrag> oder /money infinite"
