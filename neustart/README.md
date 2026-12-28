@@ -73,5 +73,11 @@ Die Datei sorgt dafür, dass das alte Projekt im Repo-Wurzelordner diesen Ordner
     suchen sich selbst Aufträge: Paletten von Spawnern, Palettierern und Empfangs-Docks zu Entpackern,
     Abgabe oder Versand-Docks, sonst ins Regal, und aus dem Regal wieder zu Abnehmern. Kürzester Weg
     im Netz, warten vor besetzten Zellen, weichen aus. Werte in `data/forklifts.json`.
+27. Rohrleitungen (Taste 6, ziehen wie ein Band, Achse auf 0.7 m). Flüssigkeiten (Öl, Gas, Wasser,
+    Milch, Benzin, Ammoniak, Schwefelsäure, Trinkwasser) laufen nur durch Rohre, nie auf Bändern.
+    Zusammenhängende Rohre bilden ein Netz mit genau einer Flüssigkeit; zwei Flüssigkeiten verbinden
+    geht nicht (Vorschau rot). Neu: Flüssig-Entpacker (Palette rein, Flüssigkeit ins Rohr) und
+    Flüssig-Palettierer (Rohr rein, Palette raus), beide als Tripo-Modell. Maschinen und die Abgabe
+    nehmen Flüssigkeit an jeder Seite aus dem Rohr. Werte in `data/pipes.json`.
 
 Nachweise (Screenshots): `production/qa/evidence/`

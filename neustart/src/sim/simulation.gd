@@ -31,6 +31,12 @@ var forklifts: ForkliftSystem
 var forklift_upkeep_per_min: float = 0.0
 ## Paletten-ids -> true (nur Paletten fahren auf Staplern).
 var pallet_ids: Dictionary = {}
+## Flüssigkeiten -> true: laufen nur durch Rohre, nie auf Bändern.
+var liquid_ids: Dictionary = {}
+## Rohrleitungen (darf null sein).
+var pipes: PipeSystem
+## Unterhalt pro Rohrzelle und Minute (aus data/pipes.json).
+var pipe_upkeep_per_min: float = 0.0
 
 signal time_changed(paused: bool, speed: int)
 
@@ -72,6 +78,8 @@ func step(delta: float) -> void:
 	_push_outputs()
 	if forklifts != null:
 		forklifts.tick(delta, self)
+	if pipes != null:
+		pipes.tick(delta, self)
 	_measure()
 	if economy != null:
 		economy.pay_upkeep(upkeep_total_per_min() * delta / 60.0)
@@ -90,6 +98,8 @@ func upkeep_total_per_min() -> float:
 		total += belts.cells.size() * economy.belt_upkeep_per_min
 	if forklifts != null:
 		total += forklifts.forklifts.size() * forklift_upkeep_per_min
+	if pipes != null:
+		total += pipes.cells.size() * pipe_upkeep_per_min
 	return total
 
 
@@ -231,15 +241,17 @@ func take_from(o: Variant, product: String) -> bool:
 
 
 func _ready_product(o: Variant) -> String:
+	# Flüssigkeiten gehen nur ins Rohr (PipeSystem), nie aufs Band.
 	if o is SimDock:
 		var d := o as SimDock
-		return d.product_id if d.is_input and d.buffer > 0 else ""
+		return d.product_id if d.is_input and d.buffer > 0 and not liquid_ids.has(d.product_id) else ""
 	if o is SimMachine:
 		for p: String in (o as SimMachine).out_buffer:
-			if (o as SimMachine).out_buffer[p] > 0:
+			if (o as SimMachine).out_buffer[p] > 0 and not liquid_ids.has(p):
 				return p
 	if o is SimUnpacker or o is SimPalletizer or o is SimLink:
-		return o.ready_product()
+		var r: String = o.ready_product()
+		return "" if liquid_ids.has(r) else r
 	return ""
 
 

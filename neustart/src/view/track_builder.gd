@@ -20,6 +20,8 @@ var plots: PlotGrid
 var buildings: BuildingGrid
 var belts: BeltSystem
 var forklifts: ForkliftSystem
+## Rohrleitungen versperren den Weg (darf null sein).
+var pipes: PipeSystem
 var camera_rig: CameraRig
 var mode: ModeState
 var tools: ToolState
@@ -127,7 +129,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _cell_ok(c: Vector2i, plot_id: int) -> bool:
-	return plots.plot_at(c) == plot_id and buildings.building_at(c) < 0 and not belts.has_belt(c)
+	return plots.plot_at(c) == plot_id and buildings.building_at(c) < 0 and not belts.has_belt(c) \
+			and (pipes == null or not pipes.has_pipe(c))
 
 
 func _current_path() -> Dictionary:

@@ -233,6 +233,14 @@ def main():
                       "size": [2, 2], "edge": True, "buffer": 20, "cost": 400, "upkeep_per_min": 5,
                       "link_max_cells": 40, "model": "res://assets/models/spawner.glb", "model_front": "+x",
                       "model_fill": 0.9})
+    buildings.append({"id": "fl_entpacker", "name": "Flüssig-Entpacker", "kind": "unpacker", "liquid": True,
+                      "category": "Flüssigkeiten", "cost": 900, "upkeep_per_min": 10, "size": [2, 2], "seconds": 2,
+                      "buffer": 2, "color": "#5f8fc4", "model": "res://assets/models/fl_entpacker.glb",
+                      "model_front": "-z", "model_fill": 0.9})
+    buildings.append({"id": "fl_palettierer", "name": "Flüssig-Palettierer", "kind": "palletizer", "liquid": True,
+                      "category": "Flüssigkeiten", "cost": 900, "upkeep_per_min": 10, "size": [2, 2], "seconds": 2,
+                      "buffer": 2, "color": "#7fb0d8", "model": "res://assets/models/fl_palettierer.glb",
+                      "model_front": "+x", "model_fill": 0.9})
     buildings.append({"id": "regal", "name": "Palettenregal", "kind": "rack", "category": "Lager",
                       "size": [3, 1], "places": 12, "slot_heights": [0.12, 1.22, 2.32, 3.42], "cost": 300, "upkeep_per_min": 1,
                       "color": "#3f6fb0"})
@@ -266,6 +274,8 @@ def main():
         pinfo += " category = Gruppe im Baumenü/Übersicht, stage = Verarbeitungsstufe (0 = Rohstoff, 5 = Endprodukt), liquid = Flüssigkeit (später über Rohrleitungen). Erzeugt mit tools/data/rezepte.py."
     if "category =" not in binfo:
         binfo += " link_out/link_in = Versand-/Empfangs-Dock: koppelt zwei Fabriken direkt (nächstes freies Gegenstück auf einem anderen Grundstück bis link_max_cells Zellen). category = Gruppe im Baumenü, stage = Verarbeitungsstufe. Erzeugt mit tools/data/rezepte.py aus der Rezeptliste im Konzept."
+    if "liquid = true" not in binfo:
+        binfo += " liquid = true bei unpacker/palletizer: nur Flüssigkeits-Paletten, Flüssigkeit kommt aus dem bzw. geht ins Rohr (an jeder Seite)."
     if "rack =" not in binfo:
         binfo += " rack = Palettenregal: places Palettenplätze, beliebig gemischt, nur Stapler stellen ein und holen ab."
     if "link_out/" not in binfo:

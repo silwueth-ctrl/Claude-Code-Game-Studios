@@ -28,6 +28,8 @@ var _timer: float = 0.0
 var _sell_btn: Button
 ## Staplerwege und Stapler (für den Lager-Teil im Fabrik-Panel). Darf null sein.
 var forklifts: ForkliftSystem
+## Rohrleitungen (für den Rohr-Teil im Fabrik-Panel). Darf null sein.
+var pipes: PipeSystem
 
 
 func _ready() -> void:
@@ -298,6 +300,28 @@ func storage_lines(plot_id: int) -> PackedStringArray:
 	return lines
 
 
+## Rohrnetze auf dem Grundstück: Flüssigkeit, Füllstand, Durchfluss.
+func pipe_lines(plot_id: int) -> PackedStringArray:
+	var lines: PackedStringArray = []
+	if pipes == null:
+		return lines
+	var rect: Rect2i = plots.get_rect(plot_id)
+	var shown: int = 0
+	for n: Dictionary in pipes.nets:
+		var first: Vector2i = n["cells"][0]
+		if not rect.has_point(first):
+			continue
+		if shown == 0:
+			lines.append("")
+			lines.append("[b]Rohrnetze[/b]")
+		shown += 1
+		var f: String = str(n["fluid"])
+		var fill: float = float(n["amount"]) / maxf(pipes.capacity(n), 0.001)
+		lines.append("%s %s, %d Zellen, %s voll" % [_bar(fill), data.product_name(f) if not f.is_empty() else "leer",
+				(n["cells"] as Array).size(), _pct(fill)])
+	return lines
+
+
 func plot_text(plot_id: int) -> String:
 	var rect: Rect2i = plots.get_rect(plot_id)
 	var ids: Array[int] = buildings.ids_on_plot(plot_id)
@@ -331,6 +355,7 @@ func plot_text(plot_id: int) -> String:
 			if not hint.is_empty():
 				lines.append("      [color=#ff8a7a]%s[/color]" % hint)
 	lines.append_array(storage_lines(plot_id))
+	lines.append_array(pipe_lines(plot_id))
 	return "\n".join(lines)
 
 

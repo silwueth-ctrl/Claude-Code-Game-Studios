@@ -73,6 +73,8 @@ static func parse(text: String) -> Dictionary:
 	var out: Dictionary = {"plots": plots, "buildings": buildings, "belts": belts}
 	if d.get("forklifts") is Dictionary:
 		out["forklifts"] = d["forklifts"]
+	if d.get("pipes") is Dictionary:
+		out["pipes"] = d["pipes"]
 	if d.get("money") is float or d.get("money") is int:
 		out["money"] = float(d["money"])
 		out["operating"] = float(d.get("operating", 0.0))

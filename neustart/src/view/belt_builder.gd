@@ -57,6 +57,8 @@ var _split_mat: StandardMaterial3D
 var economy: Economy
 ## Staplerwege: dort dürfen keine Bänder liegen (Stapler fahren am Boden). Darf null sein.
 var forklifts: ForkliftSystem
+## Rohrleitungen: dort dürfen keine Bänder liegen (gleiche Höhe 0.7 m). Darf null sein.
+var pipes: PipeSystem
 ## 3D-Modell des Verteilers (aus data/belts.json), "" = Grey-Box.
 var splitter_model: String = ""
 ## Leere Palette (aus data/belts.json): für Paletten-Waren ohne eigenes Modell, mit farbiger Ladung.
@@ -160,7 +162,7 @@ func _current_path() -> Dictionary:
 	var ok: bool = plot_id >= 0
 	for c: Vector2i in path:
 		if plots.plot_at(c) != plot_id or buildings.building_at(c) >= 0 \
-				or (forklifts != null and forklifts.has_track(c)):
+				or (forklifts != null and forklifts.has_track(c)) or (pipes != null and pipes.has_pipe(c)):
 			ok = false
 			break
 	var cost: float = _path_cost(path)
@@ -194,7 +196,7 @@ func _build(p: Dictionary) -> void:
 ## Verteiler an einer Zelle: auf einem Band behält er dessen Richtung, sonst gilt R.
 func _splitter_ok(cell: Vector2i) -> bool:
 	return plots.plot_at(cell) >= 0 and buildings.building_at(cell) < 0 and not belts.is_splitter(cell) \
-			and (forklifts == null or not forklifts.has_track(cell)) \
+			and (forklifts == null or not forklifts.has_track(cell)) and (pipes == null or not pipes.has_pipe(cell)) \
 			and (economy == null or economy.can_afford(_splitter_price(cell)))
 
 

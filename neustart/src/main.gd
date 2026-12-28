@@ -66,6 +66,17 @@ func _ready() -> void:
 	forklifts.window_s = sim.window_s
 	sim.forklifts = forklifts
 	sim.forklift_upkeep_per_min = float(fl_d.get("upkeep_per_min", 8.0))
+	for pid: String in data.products:
+		if data.is_liquid(pid):
+			sim.liquid_ids[pid] = true
+	var pipe_cfg: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/pipes.json"))
+	var pipe_d: Dictionary = pipe_cfg if pipe_cfg is Dictionary else {}
+	var pipes := PipeSystem.new()
+	pipes.cap_per_cell = float(pipe_d.get("cap_per_cell", 4.0))
+	pipes.max_per_min = float(pipe_d.get("max_per_min", 180.0))
+	sim.pipes = pipes
+	sim.pipe_upkeep_per_min = float(pipe_d.get("upkeep_per_min", 0.1))
+	tools.names[ToolState.PIPE] += " (%s)" % economy.format(float(pipe_d.get("pipe_cost", 12.0)))
 	add_child(sim)
 
 	var builder := PlotBuilder.new()
@@ -93,6 +104,7 @@ func _ready() -> void:
 	docks.ok_ratio = float(stats_d.get("ok_ratio", 0.5))
 	docks.economy = economy
 	docks.forklifts = forklifts
+	docks.pipes = pipes
 	add_child(docks)
 
 	var tracks := TrackBuilder.new()
@@ -101,6 +113,7 @@ func _ready() -> void:
 	tracks.buildings = building_grid
 	tracks.belts = belts
 	tracks.forklifts = forklifts
+	tracks.pipes = pipes
 	tracks.camera_rig = rig
 	tracks.mode = mode
 	tracks.tools = tools
@@ -113,6 +126,21 @@ func _ready() -> void:
 	tracks.forklift_scale = float(fl_d.get("model_scale", 1.0))
 	add_child(tracks)
 
+	var pipe_builder := PipeBuilder.new()
+	pipe_builder.cell_size = CELL_SIZE_M
+	pipe_builder.plots = builder.grid
+	pipe_builder.buildings = building_grid
+	pipe_builder.belts = belts
+	pipe_builder.forklifts = forklifts
+	pipe_builder.pipes = pipes
+	pipe_builder.camera_rig = rig
+	pipe_builder.mode = mode
+	pipe_builder.tools = tools
+	pipe_builder.economy = economy
+	pipe_builder.data = data
+	pipe_builder.pipe_cost = float(pipe_d.get("pipe_cost", 12.0))
+	add_child(pipe_builder)
+
 	var belt_builder := BeltBuilder.new()
 	belt_builder.cell_size = CELL_SIZE_M
 	belt_builder.data = data
@@ -124,6 +152,7 @@ func _ready() -> void:
 	belt_builder.tools = tools
 	belt_builder.economy = economy
 	belt_builder.forklifts = forklifts
+	belt_builder.pipes = pipes
 	var belt_cfg: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/belts.json"))
 	if belt_cfg is Dictionary:
 		belt_builder.splitter_model = str((belt_cfg as Dictionary).get("splitter_model", ""))
@@ -139,6 +168,7 @@ func _ready() -> void:
 		docks.remove_on_plot(plot_id)
 		belt_builder.remove_in_rect(builder.grid.get_rect(plot_id))
 		tracks.remove_in_rect(builder.grid.get_rect(plot_id))
+		pipe_builder.remove_in_rect(builder.grid.get_rect(plot_id))
 
 	var saver := SaveManager.new()
 	saver.load_config(FileAccess.get_file_as_string("res://data/save.json"))
@@ -146,6 +176,7 @@ func _ready() -> void:
 	saver.building_builder = docks
 	saver.belt_builder = belt_builder
 	saver.track_builder = tracks
+	saver.pipe_builder = pipe_builder
 	saver.economy = economy
 	add_child(saver)
 
@@ -190,6 +221,7 @@ func _ready() -> void:
 		docks.remove_on_plot(plot_id)
 		belt_builder.remove_in_rect(builder.grid.get_rect(plot_id))
 		tracks.remove_in_rect(builder.grid.get_rect(plot_id))
+		pipe_builder.remove_in_rect(builder.grid.get_rect(plot_id))
 		return "Grundstück geleert."
 	cmds.set_debug_stats = func(on: bool) -> void: docks.debug_stats = on
 	cmds.set_bottlenecks = func(on: bool) -> void: docks.show_bottlenecks = on
@@ -203,6 +235,7 @@ func _ready() -> void:
 	info.mode = mode
 	info.economy = economy
 	info.forklifts = forklifts
+	info.pipes = pipes
 	info.cell_size = CELL_SIZE_M
 	info.good_ratio = docks.good_ratio
 	info.ok_ratio = docks.ok_ratio

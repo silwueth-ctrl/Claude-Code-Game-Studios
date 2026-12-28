@@ -129,6 +129,16 @@ func describe(id: String) -> String:
 	if recipe is Dictionary:
 		lines.append("%s  →  %s" % [_amounts(recipe["in"]), _amounts(recipe["out"])])
 		lines.append("%s s pro Durchgang" % str(recipe["seconds"]))
+		var fluids: PackedStringArray = []
+		for k: String in (recipe["in"] as Dictionary).keys() + (recipe["out"] as Dictionary).keys():
+			if data.is_liquid(k):
+				fluids.append(data.product_name(k))
+		if not fluids.is_empty():
+			lines.append("über Rohr: %s" % ", ".join(fluids))
+	elif def.get("kind") == "unpacker" and def.get("liquid", false):
+		lines.append("Flüssigkeits-Palette hinten rein, Flüssigkeit ins Rohr")
+	elif def.get("kind") == "palletizer" and def.get("liquid", false):
+		lines.append("Flüssigkeit aus dem Rohr, Flüssigkeits-Palette vorne raus")
 	elif def.has("product"):
 		lines.append("liefert %s" % data.product_name(str(def["product"])))
 	var size: Vector2i = def["size"]

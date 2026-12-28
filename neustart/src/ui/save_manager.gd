@@ -10,6 +10,7 @@ var plot_builder: PlotBuilder
 var building_builder: BuildingBuilder
 var belt_builder: BeltBuilder
 var track_builder: TrackBuilder
+var pipe_builder: PipeBuilder
 var economy: Economy
 var file: String = "user://spielstand.json"
 var backup_file: String = "user://spielstand_vorher.json"
@@ -77,6 +78,8 @@ func save_game(show: bool) -> bool:
 			building_builder.sim.objects, economy)
 	if track_builder != null:
 		d["forklifts"] = track_builder.forklifts.get_state()
+	if pipe_builder != null:
+		d["pipes"] = pipe_builder.pipes.get_state()
 	var f := FileAccess.open(file, FileAccess.WRITE)
 	if f == null:
 		_toast("Speichern fehlgeschlagen")
@@ -115,6 +118,8 @@ func load_game() -> bool:
 	belt_builder.restore(belts)
 	if track_builder != null:
 		track_builder.restore(s.get("forklifts", {}))
+	if pipe_builder != null:
+		pipe_builder.restore(s.get("pipes", {}))
 	if s.has("money"):
 		economy.set_balance(s["money"])
 		economy.operating_total = s["operating"]

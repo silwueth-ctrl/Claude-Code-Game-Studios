@@ -45,6 +45,8 @@ var _marks: Dictionary = {}  # Gebäude-id -> MeshInstance3D (roter Ring)
 var links: Dictionary = {}
 ## Staplerwege: dort darf kein Gebäude stehen (darf null sein).
 var forklifts: ForkliftSystem
+## Rohrleitungen: dort darf kein Gebäude stehen (darf null sein).
+var pipes: PipeSystem
 var _rack_loads: Dictionary = {}  # Regal-id -> Array[Node3D] (eine Palette pro Platz)
 var _link_lines: Dictionary = {}  # Versand-id -> Node3D (Linie zum Empfang)
 var _mark_mat: StandardMaterial3D  # Pfad -> PackedScene (Zwischenspeicher für Paletten-Modelle)
@@ -136,7 +138,7 @@ func _placement() -> Dictionary:
 		var plot_rect: Rect2i = plots.get_rect(plot_id)
 		# Ins Grundstück schieben, falls es übersteht (Docks rasten so am Rand ein).
 		rect.position = rect.position.clamp(plot_rect.position, plot_rect.end - size)
-		ok = buildings.can_place(rect, plot_rect) and not _covers_belt(rect) and not _covers_track(rect) \
+		ok = buildings.can_place(rect, plot_rect) and not _covers_belt(rect) and not _covers_track(rect) and not _covers_pipe(rect) \
 				and (economy == null or economy.can_afford(float(def.get("cost", 0.0))))
 		if is_dock:
 			var inward: Vector2i = BuildingGrid.edge_inward(rect, plot_rect)
@@ -144,6 +146,16 @@ func _placement() -> Dictionary:
 			if inward != Vector2i.ZERO:
 				dir = inward
 	return {"rect": rect, "plot": plot_id, "dir": dir, "ok": ok}
+
+
+func _covers_pipe(rect: Rect2i) -> bool:
+	if pipes == null:
+		return false
+	for x in range(rect.position.x, rect.end.x):
+		for y in range(rect.position.y, rect.end.y):
+			if pipes.has_pipe(Vector2i(x, y)):
+				return true
+	return false
 
 
 func _covers_track(rect: Rect2i) -> bool:
@@ -188,10 +200,12 @@ func add_building(type_id: String, rect: Rect2i, plot_id: int, dir: Vector2i) ->
 			var rec: Dictionary = def.get("recipe", {"in": {}, "out": {}, "seconds": 1.0})
 			sim.objects[id] = SimMachine.new(rec["in"], rec["out"], rec["seconds"], int(def.get("buffer", 10)))
 		"unpacker":
-			sim.objects[id] = SimUnpacker.new(data.pallet_contents(), float(def.get("seconds", 2.0)),
+			sim.objects[id] = SimUnpacker.new(data.pallet_contents(1 if def.get("liquid", false) else 0),
+					float(def.get("seconds", 2.0)),
 					int(def.get("buffer", 2)))
 		"palletizer":
-			sim.objects[id] = SimPalletizer.new(data.pallet_targets(), float(def.get("seconds", 2.0)),
+			sim.objects[id] = SimPalletizer.new(data.pallet_targets(1 if def.get("liquid", false) else 0),
+					float(def.get("seconds", 2.0)),
 					int(def.get("buffer", 2)))
 		"link_out", "link_in":
 			sim.objects[id] = SimLink.new(def["kind"] == "link_out", int(def.get("buffer", 20)))

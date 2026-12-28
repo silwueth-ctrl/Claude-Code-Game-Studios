@@ -28,7 +28,8 @@ func load_products_text(text: String) -> bool:
 			products[str(e["id"])] = {"id": str(e["id"]), "name": str(e.get("name", e["id"])),
 					"color": Color.from_string(str(e.get("color", "#cccccc")), Color.GRAY),
 					"price": float(e.get("price", 0.0)), "buy": float(e.get("buy", 0.0)),
-					"pallet_of": "", "pallet_count": 0, "model": str(e.get("model", ""))}
+					"pallet_of": "", "pallet_count": 0, "model": str(e.get("model", "")),
+					"liquid": bool(e.get("liquid", false))}
 			var pal: Variant = e.get("pallet")
 			if pal is Dictionary and pal.has("of"):
 				products[str(e["id"])]["pallet_of"] = str(pal["of"])
@@ -65,20 +66,27 @@ func is_pallet(id: String) -> bool:
 	return not str(products.get(id, {}).get("pallet_of", "")).is_empty()
 
 
+## Ist diese Ware eine Flüssigkeit (läuft durch Rohre)?
+func is_liquid(id: String) -> bool:
+	return bool(products.get(id, {}).get("liquid", false))
+
+
 ## Paletten-id -> {"of": Inhalt, "count": Stück} für alle Paletten (für den Entpacker).
-func pallet_contents() -> Dictionary:
+## liquid: -1 alle, 0 nur feste Ware, 1 nur Flüssigkeits-Paletten.
+func pallet_contents(liquid: int = -1) -> Dictionary:
 	var out: Dictionary = {}
 	for id: String in products:
-		if is_pallet(id):
+		if is_pallet(id) and (liquid < 0 or is_liquid(products[id]["pallet_of"]) == (liquid == 1)):
 			out[id] = {"of": products[id]["pallet_of"], "count": products[id]["pallet_count"]}
 	return out
 
 
 ## Ware -> {"pallet": Paletten-id, "count": Stück} für alles, was sich palettieren lässt (für den Palettierer).
-func pallet_targets() -> Dictionary:
+## liquid wie bei pallet_contents.
+func pallet_targets(liquid: int = -1) -> Dictionary:
 	var out: Dictionary = {}
 	for id: String in products:
-		if is_pallet(id):
+		if is_pallet(id) and (liquid < 0 or is_liquid(products[id]["pallet_of"]) == (liquid == 1)):
 			out[products[id]["pallet_of"]] = {"pallet": id, "count": products[id]["pallet_count"]}
 	return out
 
