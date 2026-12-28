@@ -1,7 +1,8 @@
 {
-	"_info": "Förderband Mk I. Jedes Band transportiert gleich viel, egal wie lang. speed = Zellen pro Sekunde, spacing = Mindestabstand zwischen zwei Stück in Zellen. Durchsatz = speed / spacing * 60 Stück pro Minute. splitter_model = 3D-Modell des Verteilers, empty_pallet_model = leere Palette für Paletten-Waren ohne eigenes Modell.",
+	"_info": "Förderband Mk I. Jedes Band transportiert gleich viel, egal wie lang. speed = Zellen pro Sekunde, spacing = Mindestabstand zwischen zwei Stück in Zellen. Durchsatz = speed / spacing * 60 Stück pro Minute. splitter_model = 3D-Modell des Verteilers, empty_pallet_model = leere Palette für Paletten-Waren ohne eigenes Modell. bridge_height = Oberkante der Bandbrücke in m (Rampe hoch, über gekreuzte Bänder, Rampe runter; Ware und Paletten passen darunter durch).",
 	"speed_cells_per_s": 1.5,
 	"spacing_cells": 0.5,
 	"splitter_model": "res://assets/models/verteiler.glb",
+	"bridge_height": 2.1,
 	"empty_pallet_model": "res://assets/models/waren/palette_leer.glb"
 }

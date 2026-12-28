@@ -21,6 +21,7 @@ Entpacker, Palettierer, Maschinen: Linksklick im Grundstück, R dreht
    Entpacker: Palette hinten rein, Ware vorne raus
    Palettierer: Ware hinten rein (10 gleiche = 1 Palette), Palette vorne raus
 Förderband: ziehen = Gerade, am Bandende ansetzen = Kurve
+   Quer über ein anderes Band ziehen = Bandbrücke (Rampe davor und danach braucht je eine freie Zelle)
    einzelner Klick baut ein Stück, R dreht es
 Verteiler (Box mit Vorhängen): Klick auf ein Band, teilt nach vorne, links, rechts auf
 Lager: Palettenregale (Baumenü "Lager") brauchen Staplerwege daneben.

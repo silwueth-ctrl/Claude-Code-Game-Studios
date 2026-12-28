@@ -107,3 +107,20 @@ func test_forklift_state_survives_parse() -> String:
 	var fs2 := ForkliftSystem.new()
 	fs2.set_state(s.get("forklifts", {}))
 	return "" if fs2.tracks.size() == 2 and fs2.forklifts.size() == 1 else "Stapler gehen beim Speichern verloren"
+
+
+func test_bridge_survives_round_trip() -> String:
+	var plots := PlotGrid.new(Rect2i(-50, -50, 100, 100))
+	plots.place(Rect2i(0, 0, 10, 6))
+	var belts := BeltSystem.new()
+	belts.set_belt(Vector2i(2, 2), Vector2i(0, 1))
+	belts.set_bridge(Vector2i(2, 2), Vector2i(1, 0))
+	belts.bridges[Vector2i(2, 2)]["items"].append({"p": "erz", "t": 0.4})
+	var s: Dictionary = SaveGame.parse(JSON.stringify(SaveGame.to_dict(plots, BuildingGrid.new(), belts)))
+	var bridges: int = 0
+	for e: Dictionary in s["belts"]:
+		if e["bridge"]:
+			bridges += 1
+			if e["dir"] != Vector2i(1, 0) or (e["items"] as Array).size() != 1:
+				return "Brücke falsch gelesen: %s" % [e]
+	return "" if bridges == 1 and s["belts"].size() == 2 else "Brücke fehlt: %s" % [s["belts"]]

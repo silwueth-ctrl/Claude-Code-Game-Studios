@@ -157,6 +157,7 @@ func _ready() -> void:
 	if belt_cfg is Dictionary:
 		belt_builder.splitter_model = str((belt_cfg as Dictionary).get("splitter_model", ""))
 		belt_builder.empty_pallet_model = str((belt_cfg as Dictionary).get("empty_pallet_model", ""))
+		belt_builder.bridge_height = float((belt_cfg as Dictionary).get("bridge_height", belt_builder.bridge_height))
 		docks.empty_pallet_model = belt_builder.empty_pallet_model
 	docks.changed.connect(belt_builder.refresh_rect)
 	var tier_cfg: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/tiers.json"))
@@ -214,6 +215,21 @@ func _ready() -> void:
 		if not menu.category_colors.has(cat) and data.buildings[id].has("color"):
 			menu.category_colors[cat] = Color.from_string(str(data.buildings[id]["color"]), Color.GRAY)
 	add_child(menu)
+	var sfx := SoundFx.new()
+	sfx.economy = economy
+	sfx.sim = sim
+	sfx.mode = mode
+	sfx.docks = docks
+	sfx.load_text(FileAccess.get_file_as_string("res://data/sounds.json"))
+	add_child(sfx)
+	var hover := HoverTooltip.new()
+	hover.cell_size = CELL_SIZE_M
+	hover.camera_rig = rig
+	hover.docks = docks
+	hover.sim = sim
+	hover.data = data
+	hover.category_colors = menu.category_colors
+	add_child(hover)
 	var time_hud := TimeHud.new()
 	time_hud.sim = sim
 	time_hud.mode = mode

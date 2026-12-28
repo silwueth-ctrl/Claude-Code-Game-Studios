@@ -21,6 +21,10 @@ static func capture(name: String, plot_rect: Rect2i, buildings: BuildingGrid, pl
 		if plot_rect.has_point(c):
 			var d: Vector2i = belts.cells[c]["dir"]
 			bl.append({"cell": [c.x - o.x, c.y - o.y], "dir": [d.x, d.y], "split": belts.is_splitter(c)})
+	for c: Vector2i in belts.bridges:
+		if plot_rect.has_point(c):
+			var d: Vector2i = belts.bridges[c]["dir"]
+			bl.append({"cell": [c.x - o.x, c.y - o.y], "dir": [d.x, d.y], "split": false, "bridge": true})
 	var tr: Array = []
 	var fl: Array = []
 	if forklifts != null:
@@ -60,7 +64,7 @@ static func at(bp: Dictionary, origin: Vector2i) -> Dictionary:
 		if e is Dictionary and e.get("cell") is Array and e.get("dir") is Array:
 			bl.append({"cell": origin + Vector2i(int(e["cell"][0]), int(e["cell"][1])),
 					"dir": Vector2i(int(e["dir"][0]), int(e["dir"][1])), "split": bool(e.get("split", false)),
-					"items": []})
+					"bridge": bool(e.get("bridge", false)), "items": []})
 	return {"plot": plot_rect(bp, origin), "buildings": b, "belts": bl,
 			"tracks": _cells(bp.get("tracks", []), origin), "forklifts": _cells(bp.get("forklifts", []), origin),
 			"pipes": _cells(bp.get("pipes", []), origin)}
@@ -77,7 +81,10 @@ static func cost(bp: Dictionary, data: DataRegistry, economy: Economy, tier_fact
 		if data.buildings.has(e["type"]):
 			total += float(data.buildings[e["type"]].get("cost", 0.0)) * float(tier_factor.call(e["tier"]))
 	for e: Dictionary in w["belts"]:
-		total += economy.splitter_cost if e["split"] else economy.belt_cost
+		if e["bridge"]:
+			total += economy.bridge_cost
+		else:
+			total += economy.splitter_cost if e["split"] else economy.belt_cost
 	total += (w["tracks"] as Array).size() * track_cost
 	total += (w["forklifts"] as Array).size() * forklift_cost
 	total += (w["pipes"] as Array).size() * pipe_cost

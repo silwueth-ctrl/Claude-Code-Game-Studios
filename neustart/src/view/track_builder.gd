@@ -79,7 +79,7 @@ func _process(_delta: float) -> void:
 func restore(state: Dictionary) -> void:
 	forklifts.set_state(state)
 	for c: Vector2i in forklifts.tracks.keys():
-		if plots.plot_at(c) < 0 or buildings.building_at(c) >= 0 or belts.has_belt(c):
+		if plots.plot_at(c) < 0 or buildings.building_at(c) >= 0 or belts.occupied(c):
 			forklifts.remove_track(c)
 	_refresh(forklifts.tracks.keys())
 
@@ -129,7 +129,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _cell_ok(c: Vector2i, plot_id: int) -> bool:
-	return plots.plot_at(c) == plot_id and buildings.building_at(c) < 0 and not belts.has_belt(c) \
+	return plots.plot_at(c) == plot_id and buildings.building_at(c) < 0 and not belts.occupied(c) \
 			and (pipes == null or not pipes.has_pipe(c))
 
 

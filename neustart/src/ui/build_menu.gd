@@ -174,12 +174,13 @@ func _fill() -> void:
 		var col: Color = category_colors.get(str(def.get("category", "")), Color(0.5, 0.55, 0.6))
 		var b := _tile_button(id, str(def["name"]), price, col)
 		b.tooltip_text = describe(id)
+		b.card = RecipeCard.tooltip.bind(data, def, col)
 		_grid.add_child(b)
 	_mark_current()
 
 
-func _tile_button(tool: String, title: String, price: String, col: Color) -> Button:
-	var b := Button.new()
+func _tile_button(tool: String, title: String, price: String, col: Color) -> TileButton:
+	var b := TileButton.new()
 	b.text = title if price.is_empty() else "%s\n%s" % [title, price]
 	b.custom_minimum_size = TILE_SIZE
 	b.toggle_mode = true
@@ -210,3 +211,12 @@ func _mark_current() -> void:
 func _place() -> void:
 	var vp: Vector2 = get_viewport().get_visible_rect().size
 	_panel.position = Vector2(12, vp.y - _panel.size.y - 70)
+
+
+## Kachel mit eigenem Tooltip (Mini-Grafik des Rezepts), wenn card gesetzt ist.
+class TileButton extends Button:
+	## Callable(text) -> Control, oder leer für den normalen Text-Tooltip.
+	var card: Callable
+
+	func _make_custom_tooltip(for_text: String) -> Object:
+		return card.call(for_text) if card.is_valid() else null

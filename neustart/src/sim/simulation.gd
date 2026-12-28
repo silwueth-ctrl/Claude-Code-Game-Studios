@@ -95,7 +95,7 @@ func upkeep_total_per_min() -> float:
 	for id: int in objects:
 		total += float(upkeep_per_min.get(buildings.get_item(id).get("type", ""), 0.0))
 	if economy != null:
-		total += belts.cells.size() * economy.belt_upkeep_per_min
+		total += (belts.cells.size() + belts.bridges.size()) * economy.belt_upkeep_per_min
 	if forklifts != null:
 		total += forklifts.forklifts.size() * forklift_upkeep_per_min
 	if pipes != null:

@@ -34,6 +34,12 @@ static func to_dict(plots: PlotGrid, buildings: BuildingGrid, belts: BeltSystem,
 			items.append(e)
 		c.append({"cell": _vec_arr(cell), "dir": _vec_arr(belts.cells[cell]["dir"]),
 				"split": belts.is_splitter(cell), "items": items})
+	for cell: Vector2i in belts.bridges:
+		var items: Array = []
+		for it: Dictionary in belts.bridges[cell]["items"]:
+			items.append({"p": it["p"], "t": it["t"]})
+		c.append({"cell": _vec_arr(cell), "dir": _vec_arr(belts.bridges[cell]["dir"]),
+				"split": false, "bridge": true, "items": items})
 	var out: Dictionary = {"version": VERSION, "plots": p, "buildings": b, "belts": c}
 	if economy != null:
 		out["money"] = economy.balance
@@ -69,7 +75,7 @@ static func parse(text: String) -> Dictionary:
 			var dir: Variant = _to_vec(e.get("dir"))
 			if cell != null and dir != null:
 				belts.append({"cell": cell, "dir": dir, "split": bool(e.get("split", false)),
-						"items": _items(e.get("items"))})
+						"bridge": bool(e.get("bridge", false)), "items": _items(e.get("items"))})
 	var out: Dictionary = {"plots": plots, "buildings": buildings, "belts": belts}
 	if d.get("forklifts") is Dictionary:
 		out["forklifts"] = d["forklifts"]

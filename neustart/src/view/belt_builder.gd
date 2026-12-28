@@ -1,6 +1,8 @@
 ## Förderbänder bauen: Linksklick halten und ziehen baut eine Gerade in eine der vier Richtungen.
 ## Setzt eine neue Gerade an einem bestehenden Band an, wird diese Stelle automatisch zur Kurve.
 ## Ein einzelner Klick baut ein Stück in Richtung R. Abreissen mit Rechtsklick oder Entf.
+## Kreuzt eine Gerade ein quer laufendes Band, wird dort automatisch eine Bandbrücke gebaut:
+## Rampe hoch in der Zelle davor, Überführung, Rampe runter in der Zelle danach.
 ## Verteiler (eigenes Werkzeug): Klick setzt einen Verteiler, auf einem Band wird es zum Verteiler.
 ## Zeichnet auch die Ware auf allen Bändern: mit 3D-Modell (products.json "model"), sonst als
 ## Würfel bzw. Holzpalette mit Ladung. Der Verteiler nutzt splitter_model, wenn es das Modell gibt.
@@ -65,6 +67,9 @@ var splitter_model: String = ""
 var empty_pallet_model: String = ""
 const EMPTY_PALLET_KEY: String = "__leere_palette"
 var _model_mms: Dictionary = {}  # Ware -> MultiMeshInstance3D mit ihrem Modell (null = kein Modell)
+## Oberkante der Bandbrücke (data/belts.json bridge_height).
+var bridge_height: float = 2.1
+var _bridge_visuals: Dictionary = {}  # Zelle -> Node3D
 
 
 func _ready() -> void:
@@ -101,6 +106,10 @@ func _process(_delta: float) -> void:
 func restore(list: Array) -> void:
 	var cells: Array[Vector2i] = []
 	for e: Dictionary in list:
+		if e.get("bridge", false):
+			belts.set_bridge(e["cell"], e["dir"])
+			belts.bridges[e["cell"]]["items"] = (e.get("items", []) as Array).duplicate(true)
+			continue
 		if e["split"]:
 			belts.set_splitter(e["cell"], e["dir"])
 		else:
@@ -108,10 +117,14 @@ func restore(list: Array) -> void:
 		belts.cells[e["cell"]]["items"] = (e.get("items", []) as Array).duplicate(true)
 		cells.append(e["cell"])
 	_refresh_around(cells)
+	_refresh_bridges()
 
 
 ## Wird gerufen, wenn ein Grundstück abgerissen wird: Bänder darauf verschwinden mit.
 func remove_in_rect(rect: Rect2i) -> void:
+	for cell: Vector2i in belts.bridges.keys():
+		if rect.has_point(cell) and belts.has_bridge(cell):
+			_remove_bridge(cell)
 	for cell: Vector2i in _visuals.keys():
 		if rect.has_point(cell):
 			_remove(cell)
@@ -160,26 +173,72 @@ func _current_path() -> Dictionary:
 	var dirs: Array[Vector2i] = BeltSystem.path_dirs(path, BuildingGrid.dir_from_rotation(_rotation))
 	var plot_id: int = plots.plot_at(start)
 	var ok: bool = plot_id >= 0
-	for c: Vector2i in path:
+	var bridge: Array[bool] = _bridge_cells(path, dirs)
+	if bridge.is_empty():
+		ok = false
+		bridge.resize(path.size())
+	for i in path.size():
+		var c: Vector2i = path[i]
 		if plots.plot_at(c) != plot_id or buildings.building_at(c) >= 0 \
 				or (forklifts != null and forklifts.has_track(c)) or (pipes != null and pipes.has_pipe(c)):
 			ok = false
 			break
-	var cost: float = _path_cost(path)
+		# eine bestehende Brücke wird nicht von einem Band überschrieben
+		if not bridge[i] and belts.has_bridge(c):
+			ok = false
+			break
+	var cost: float = _path_cost(path, bridge)
 	if economy != null and not economy.can_afford(cost):
 		ok = false
-	return {"cells": path, "dirs": dirs, "ok": ok, "cost": cost}
+	return {"cells": path, "dirs": dirs, "ok": ok, "cost": cost, "bridge": bridge}
 
 
-## Kosten für die neuen Bandstücke eines Pfads (bestehende Bänder kosten nichts).
-func _path_cost(path: Array[Vector2i]) -> float:
+## Welche Zellen des Pfads Brücke werden: jede Zelle im Inneren, die ein quer laufendes Band
+## (kein Verteiler) kreuzt, dazu je eine freie Rampenzelle davor und danach.
+## Gibt [] zurück, wenn eine Kreuzung nicht überbrückt werden kann.
+func _bridge_cells(path: Array[Vector2i], dirs: Array[Vector2i]) -> Array[bool]:
+	var out: Array[bool] = []
+	out.resize(path.size())
+	var cross: Array[bool] = []
+	cross.resize(path.size())
+	for i in path.size():
+		var c: Vector2i = path[i]
+		if belts.has_bridge(c) and belts.bridges[c]["dir"] == dirs[i] and belts.has_belt(c):
+			cross[i] = true
+		elif i > 0 and i < path.size() - 1 and belts.has_belt(c) and not belts.is_splitter(c) \
+				and not belts.has_bridge(c):
+			var d: Vector2i = belts.cells[c]["dir"]
+			cross[i] = d.x * dirs[i].x + d.y * dirs[i].y == 0
+	for i in path.size():
+		if not cross[i]:
+			continue
+		out[i] = true
+		for j: int in [i - 1, i + 1]:
+			if j < 0 or j >= path.size():
+				return []
+			if cross[j]:
+				continue
+			var r: Vector2i = path[j]
+			var same_bridge: bool = belts.has_bridge(r) and belts.bridges[r]["dir"] == dirs[i]
+			if belts.has_belt(r) or (belts.has_bridge(r) and not same_bridge):
+				return []  # Rampe braucht eine freie Zelle
+			out[j] = true
+	return out
+
+
+## Kosten für die neuen Bandstücke und Brückenzellen eines Pfads (Bestehendes kostet nichts).
+func _path_cost(path: Array[Vector2i], bridge: Array[bool] = []) -> float:
 	if economy == null:
 		return 0.0
-	var n: int = 0
-	for c: Vector2i in path:
-		if not belts.has_belt(c):
-			n += 1
-	return n * economy.belt_cost
+	var total: float = 0.0
+	for i in path.size():
+		var c: Vector2i = path[i]
+		if i < bridge.size() and bridge[i]:
+			if not belts.has_bridge(c):
+				total += economy.bridge_cost
+		elif not belts.has_belt(c):
+			total += economy.belt_cost
+	return total
 
 
 func _build(p: Dictionary) -> void:
@@ -188,14 +247,20 @@ func _build(p: Dictionary) -> void:
 	var cells: Array[Vector2i] = p["cells"]
 	if economy != null and not economy.pay_build(float(p.get("cost", 0.0))):
 		return
+	var bridge: Array[bool] = p.get("bridge", [] as Array[bool])
 	for i in cells.size():
-		belts.set_belt(cells[i], p["dirs"][i])
+		if i < bridge.size() and bridge[i]:
+			belts.set_bridge(cells[i], p["dirs"][i])
+		else:
+			belts.set_belt(cells[i], p["dirs"][i])
 	_refresh_around(cells)
+	_refresh_bridges()
 
 
 ## Verteiler an einer Zelle: auf einem Band behält er dessen Richtung, sonst gilt R.
 func _splitter_ok(cell: Vector2i) -> bool:
 	return plots.plot_at(cell) >= 0 and buildings.building_at(cell) < 0 and not belts.is_splitter(cell) \
+			and not belts.has_bridge(cell) \
 			and (forklifts == null or not forklifts.has_track(cell)) and (pipes == null or not pipes.has_pipe(cell)) \
 			and (economy == null or economy.can_afford(_splitter_price(cell)))
 
@@ -221,6 +286,9 @@ func _place_splitter(cell: Vector2i) -> void:
 
 
 func _remove_hovered() -> bool:
+	if _has_hover and belts.has_bridge(_hover_cell):
+		_remove_bridge(_hover_cell)
+		return true
 	if not _has_hover or not belts.has_belt(_hover_cell):
 		return false
 	_remove(_hover_cell)
@@ -235,6 +303,27 @@ func _remove(cell: Vector2i) -> void:
 		(_visuals[cell] as Node3D).queue_free()
 		_visuals.erase(cell)
 	_refresh_around([cell])
+
+
+## Reisst die ganze Brücke ab, zu der cell gehört (Rampen und Überführung), samt Ware darauf.
+func _remove_bridge(cell: Vector2i) -> void:
+	var run: Array[Vector2i] = belts.bridge_run(cell)
+	for c: Vector2i in run:
+		if economy != null:
+			economy.refund_build(economy.bridge_cost)
+		belts.remove_bridge(c)
+	_refresh_around(run)
+	_refresh_bridges()
+
+
+## Baut die Bilder aller Brücken neu (es gibt wenige, das ist billig).
+func _refresh_bridges() -> void:
+	for c: Vector2i in _bridge_visuals:
+		(_bridge_visuals[c] as Node3D).queue_free()
+	_bridge_visuals.clear()
+	for c: Vector2i in belts.bridges:
+		_bridge_visuals[c] = _make_bridge(c, belts.bridges[c]["dir"], belts.bridge_slope(c), null)
+		add_child(_bridge_visuals[c])
 
 
 ## Zeichnet die Zellen und ihre Nachbarn neu, weil sich dort Kurven ändern können.
@@ -296,8 +385,19 @@ func _update_ghost() -> void:
 	_clear_ghosts()
 	_ghost_key = key
 	var cells: Array[Vector2i] = p["cells"]
+	var bridge: Array[bool] = p["bridge"]
 	for i in cells.size():
-		var g: Node3D = _make_belt(cells[i], p["dirs"][i], _ok_mat if p["ok"] else _bad_mat)
+		var mat: StandardMaterial3D = _ok_mat if p["ok"] else _bad_mat
+		var g: Node3D
+		if bridge[i]:
+			var slope: int = 0
+			if not belts.has_belt(cells[i]):
+				var prev: bool = i > 0 and bridge[i - 1]
+				var next: bool = i + 1 < cells.size() and bridge[i + 1]
+				slope = 0 if prev and next else (1 if next else -1)
+			g = _make_bridge(cells[i], p["dirs"][i], slope, mat)
+		else:
+			g = _make_belt(cells[i], p["dirs"][i], mat)
 		add_child(g)
 		_ghosts.append(g)
 
@@ -363,7 +463,7 @@ func _belt_arm(root: Node3D, cell: Vector2i, e: Vector2i, open: Array[Vector2i],
 	var rail_y: float = BELT_HEIGHT - 0.12 + RAIL_SIZE.y * 0.5
 	var reach: float = h
 	var n: Vector2i = cell + e
-	var next_to_belt: bool = belts.has_belt(n)
+	var next_to_belt: bool = belts.occupied(n)
 	if real and buildings != null and buildings.building_at(n) >= 0:
 		reach = h + INTO_BUILDING
 	elif real and belts.is_splitter(n):
@@ -420,6 +520,61 @@ func _legs(parent: Node3D, side: Vector3, mat: StandardMaterial3D) -> void:
 	for sgn: float in [-1.0, 1.0]:
 		_add_box_to(parent, Vector3(LEG_SIZE, leg_h, LEG_SIZE), side * r * sgn + Vector3(0, leg_h * 0.5, 0), mat)
 	_segment(parent, -side * r, side * r, LEG_SIZE * 0.7, LEG_SIZE * 0.7, 0.2, mat)
+
+
+## Brückenzelle: Band mit Wangen von Höhe y0 am Zelleingang bis y1 am Ausgang.
+## Rampen stehen auf Stützen; die Überführung spannt frei über das Band darunter.
+func _make_bridge(cell: Vector2i, dir: Vector2i, slope: int, ghost_mat: StandardMaterial3D) -> Node3D:
+	var surf: StandardMaterial3D = ghost_mat if ghost_mat else _belt_mat
+	var rail: StandardMaterial3D = ghost_mat if ghost_mat else _rail_mat
+	var leg: StandardMaterial3D = ghost_mat if ghost_mat else _leg_mat
+	var y0: float = _bridge_y(slope, 0.0)
+	var y1: float = _bridge_y(slope, 1.0)
+	var root := Node3D.new()
+	root.position = _cell_center(cell, 0.0)
+	root.rotation.y = atan2(float(dir.x), float(dir.y))  # lokal +z = Laufrichtung
+	var tilt := Node3D.new()
+	var dh: float = y1 - y0
+	tilt.position.y = (y0 + y1) * 0.5
+	tilt.rotation.x = -atan2(dh, cell_size)
+	root.add_child(tilt)
+	var length: float = sqrt(cell_size * cell_size + dh * dh) + 0.02
+	var r: float = (FRAME_WIDTH - RAIL_SIZE.x) * 0.5
+	_add_box_to(tilt, Vector3(BELT_WIDTH, SURFACE_THICK, length), Vector3(0, -SURFACE_THICK * 0.5, 0), surf)
+	# Träger unter dem Band und Wangen links und rechts
+	_add_box_to(tilt, Vector3(FRAME_WIDTH, 0.14, length), Vector3(0, -SURFACE_THICK - 0.07, 0), rail)
+	for sgn: float in [-1.0, 1.0]:
+		_add_box_to(tilt, Vector3(RAIL_SIZE.x, RAIL_SIZE.y, length), Vector3(r * sgn, RAIL_SIZE.y * 0.5 - 0.12, 0), rail)
+	if slope != 0:
+		# Stützen am hohen Ende der Rampe
+		var z: float = cell_size * 0.5 * float(slope) * 0.8
+		var h: float = maxf(y0, y1) - 0.3
+		for sgn: float in [-1.0, 1.0]:
+			_add_box_to(root, Vector3(LEG_SIZE, h, LEG_SIZE), Vector3(r * sgn, h * 0.5, z), leg)
+		_add_box_to(root, Vector3(FRAME_WIDTH, LEG_SIZE * 0.7, LEG_SIZE * 0.7), Vector3(0, h * 0.5, z), leg)
+	var chevron := MeshInstance3D.new()
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.0
+	cone.bottom_radius = 0.3
+	cone.height = 0.5
+	cone.radial_segments = 3
+	chevron.mesh = cone
+	chevron.material_override = ghost_mat if ghost_mat else _chevron_mat
+	chevron.rotation = Vector3(PI / 2.0, 0.0, 0.0)
+	chevron.scale = Vector3(1.0, 1.0, 0.1)
+	chevron.position.y = 0.01
+	tilt.add_child(chevron)
+	return root
+
+
+## Höhe der Bandoberfläche auf einer Brückenzelle an Stelle t (0 = Eingang, 1 = Ausgang).
+func _bridge_y(slope: int, t: float) -> float:
+	match slope:
+		1:
+			return lerpf(BELT_HEIGHT, bridge_height, t)
+		-1:
+			return lerpf(bridge_height, BELT_HEIGHT, t)
+	return bridge_height
 
 
 ## Verteiler: kleine Box auf einer Zelle mit Öffnungen auf allen vier Seiten,
@@ -547,6 +702,7 @@ func _draw_items() -> void:
 	var modeled: Dictionary = {}  # Ware -> Array[Transform3D]
 	var loads_on_model: Array[Vector3] = []  # Ladung auf einer leeren Modell-Palette
 	var loads_on_model_col: Array[Color] = []
+	var entries: Array = []  # [Position, Laufrichtung, Ware]
 	for cell: Vector2i in belts.cells:
 		var belt: Dictionary = belts.cells[cell]
 		var dir := Vector2(belt["dir"] as Vector2i)
@@ -557,31 +713,42 @@ func _draw_items() -> void:
 			# Verteiler: ab der Mitte in den gewählten Ausgang
 			var out_dir: Vector2 = Vector2(it["o"] as Vector2i) if it.has("o") else dir
 			var offset: Vector2 = (in_dir * (t - 0.5) if t < 0.5 else out_dir * (t - 0.5)) * cell_size
-			var base := _cell_center(cell, BELT_HEIGHT) + Vector3(offset.x, 0.0, offset.y)
-			var pid: String = str(it["p"])
-			var prod: Dictionary = data.products.get(pid, {})
-			var flow: Vector2 = in_dir if t < 0.5 else out_dir
-			if _model_mm(pid) != null:
-				var size: float = PALLET_SIZE if data.is_pallet(pid) else 1.0
-				var basis := Basis(Vector3.UP, atan2(-flow.y, flow.x)).scaled(Vector3.ONE * size)
-				if not modeled.has(pid):
-					modeled[pid] = []
-				(modeled[pid] as Array).append(Transform3D(basis, base))
-			elif not str(prod.get("pallet_of", "")).is_empty() and _model_mm(EMPTY_PALLET_KEY) != null:
-				var pb := Basis(Vector3.UP, atan2(-flow.y, flow.x)).scaled(Vector3.ONE * PALLET_SIZE)
-				if not modeled.has(EMPTY_PALLET_KEY):
-					modeled[EMPTY_PALLET_KEY] = []
-				(modeled[EMPTY_PALLET_KEY] as Array).append(Transform3D(pb, base))
-				var load_of: Dictionary = data.products.get(str(prod["pallet_of"]), prod)
-				loads_on_model.append(base)
-				loads_on_model_col.append(load_of.get("color", Color.GRAY))
-			elif not str(prod.get("pallet_of", "")).is_empty():
-				pal.append(base)
-				var inner: Dictionary = data.products.get(str(prod["pallet_of"]), prod)
-				pal_col.append(inner.get("color", Color.GRAY))
-			else:
-				loose.append(Transform3D(Basis(), base + Vector3(0, ITEM_SIZE * 0.5, 0)))
-				loose_col.append(prod.get("color", Color.GRAY))
+			entries.append([_cell_center(cell, BELT_HEIGHT) + Vector3(offset.x, 0.0, offset.y),
+					in_dir if t < 0.5 else out_dir, str(it["p"])])
+	for cell: Vector2i in belts.bridges:
+		var br: Dictionary = belts.bridges[cell]
+		var bd := Vector2(br["dir"] as Vector2i)
+		var slope: int = belts.bridge_slope(cell)
+		for it: Dictionary in br["items"]:
+			var t: float = float(it["t"])
+			var off: Vector2 = bd * (t - 0.5) * cell_size
+			entries.append([_cell_center(cell, _bridge_y(slope, t)) + Vector3(off.x, 0.0, off.y), bd, str(it["p"])])
+	for en: Array in entries:
+		var base: Vector3 = en[0]
+		var flow: Vector2 = en[1]
+		var pid: String = en[2]
+		var prod: Dictionary = data.products.get(pid, {})
+		if _model_mm(pid) != null:
+			var size: float = PALLET_SIZE if data.is_pallet(pid) else 1.0
+			var basis := Basis(Vector3.UP, atan2(-flow.y, flow.x)).scaled(Vector3.ONE * size)
+			if not modeled.has(pid):
+				modeled[pid] = []
+			(modeled[pid] as Array).append(Transform3D(basis, base))
+		elif not str(prod.get("pallet_of", "")).is_empty() and _model_mm(EMPTY_PALLET_KEY) != null:
+			var pb := Basis(Vector3.UP, atan2(-flow.y, flow.x)).scaled(Vector3.ONE * PALLET_SIZE)
+			if not modeled.has(EMPTY_PALLET_KEY):
+				modeled[EMPTY_PALLET_KEY] = []
+			(modeled[EMPTY_PALLET_KEY] as Array).append(Transform3D(pb, base))
+			var load_of: Dictionary = data.products.get(str(prod["pallet_of"]), prod)
+			loads_on_model.append(base)
+			loads_on_model_col.append(load_of.get("color", Color.GRAY))
+		elif not str(prod.get("pallet_of", "")).is_empty():
+			pal.append(base)
+			var inner: Dictionary = data.products.get(str(prod["pallet_of"]), prod)
+			pal_col.append(inner.get("color", Color.GRAY))
+		else:
+			loose.append(Transform3D(Basis(), base + Vector3(0, ITEM_SIZE * 0.5, 0)))
+			loose_col.append(prod.get("color", Color.GRAY))
 	for pid: String in _model_mms:
 		var mmi: MultiMeshInstance3D = _model_mms[pid]
 		if mmi == null:

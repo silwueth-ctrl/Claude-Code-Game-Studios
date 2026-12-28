@@ -171,7 +171,7 @@ func _covers_track(rect: Rect2i) -> bool:
 func _covers_belt(rect: Rect2i) -> bool:
 	for x in range(rect.position.x, rect.end.x):
 		for y in range(rect.position.y, rect.end.y):
-			if belts.has_belt(Vector2i(x, y)):
+			if belts.occupied(Vector2i(x, y)):
 				return true
 	return false
 

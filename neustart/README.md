@@ -83,5 +83,12 @@ Die Datei sorgt dafür, dass das alte Projekt im Repo-Wurzelordner diesen Ordner
     zeigt alle Blaupausen mit Grösse und Preis. "Platzieren" zeigt eine Vorschau an der Maus
     (grün passt, rot nicht), Linksklick baut eine unabhängige Kopie mit Gebäuden, Stufen, Bändern,
     Staplerwegen, Staplern und Rohren. Gespeichert in user://blaupausen.json.
+29. Bandbrücken, Tooltips, Töne. Ein Band, das quer über ein anderes Band gezogen wird, wird dort
+    automatisch zur Brücke (Rampe hoch, Überführung, Rampe runter; je eine freie Zelle vor und nach
+    der Kreuzung). Ware unten und oben vermischt sich nicht. Höhe in `data/belts.json`, Preis
+    `bridge_cost` in `data/economy.json`. Tooltips mit Mini-Grafik (Grundriss, Eingänge, Dauer,
+    Ausgänge) im Baumenü und beim Verweilen der Maus über einem Gebäude. Töne für Bauen, Abreissen
+    und Alarm (Konto im Minus, Maschine lange "Ausgang voll"), Werte in `data/sounds.json`,
+    WAV-Dateien aus `tools/audio/sfx.py`.
 
 Nachweise (Screenshots): `production/qa/evidence/`

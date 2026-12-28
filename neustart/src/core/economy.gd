@@ -5,6 +5,10 @@ class_name Economy
 extends RefCounted
 
 signal changed(balance: float)
+## Ein Bau wurde bezahlt (auch kostenlos mit /freebuild): für Töne.
+signal built(cost: float)
+## Etwas wurde abgerissen und zurückerstattet: für Töne.
+signal refunded(cost: float)
 
 ## Debug (/freebuild): Bauen kostet nichts, Abreissen gibt nichts zurück.
 var free_build: bool = false
@@ -17,6 +21,8 @@ var refund_ratio: float = 1.0
 var plot_cost_per_cell: float = 2.0
 var belt_cost: float = 10.0
 var splitter_cost: float = 50.0
+## Preis pro Zelle einer Bandbrücke.
+var bridge_cost: float = 30.0
 var belt_upkeep_per_min: float = 0.1
 var profit_window_s: float = 60.0
 ## Gewinnanzeige: so oft neu berechnen und auf diesen Schritt runden (ruhige Anzeige).
@@ -42,6 +48,7 @@ func setup(text: String, data: DataRegistry) -> void:
 		plot_cost_per_cell = float(d.get("plot_cost_per_cell", plot_cost_per_cell))
 		belt_cost = float(d.get("belt_cost", belt_cost))
 		splitter_cost = float(d.get("splitter_cost", splitter_cost))
+		bridge_cost = float(d.get("bridge_cost", bridge_cost))
 		belt_upkeep_per_min = maxf(float(d.get("belt_upkeep_per_min", belt_upkeep_per_min)), 0.0)
 		profit_window_s = maxf(float(d.get("profit_window_seconds", profit_window_s)), 1.0)
 		profit_display_s = maxf(float(d.get("profit_display_seconds", profit_display_s)), 0.0)
@@ -79,9 +86,9 @@ func can_afford(cost: float) -> bool:
 func pay_build(cost: float) -> bool:
 	if not can_afford(cost):
 		return false
-	if free_build or infinite:
-		return true
-	set_balance(balance - cost)
+	if not (free_build or infinite):
+		set_balance(balance - cost)
+	built.emit(cost)
 	return true
 
 
@@ -89,6 +96,7 @@ func pay_build(cost: float) -> bool:
 func refund_build(cost: float) -> void:
 	if cost > 0.0 and not (free_build or infinite):
 		set_balance(balance + cost * refund_ratio)
+	refunded.emit(cost)
 
 
 ## Laufende Kosten (Unterhalt) für einen Zeitabschnitt. Zählt im Gewinn mit.
