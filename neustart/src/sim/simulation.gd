@@ -15,6 +15,7 @@ var window_s: float = 30.0
 ## Vergangene Sim-Zeit in Sekunden (läuft nur im Live-Modus).
 var time: float = 0.0
 var _meters: Dictionary = {}  # Gebäude-id -> RateMeter
+var _shares: Dictionary = {}  # Gebäude-id -> {Zustand: Zeitanteil 0..1} (gleitend über window_s)
 ## Geld: Verkauf am Ausgang, Einkauf am Eingang. Darf null sein (Tests ohne Geld).
 var economy: Economy
 var _profit_meter: RateMeter
@@ -60,6 +61,7 @@ func step(delta: float) -> void:
 		if economy != null and d != null and d.is_input:
 			for i in d.buffer - before:
 				economy.buy(d.product_id)
+	_track_states(delta)
 	belts.tick(delta, _sink)
 	_push_outputs()
 	_measure()
@@ -109,6 +111,7 @@ func target_per_min(id: int) -> float:
 
 ## Muss nach dem Entfernen eines Gebäudes gerufen werden, damit seine Messung verschwindet.
 func forget(id: int) -> void:
+	_shares.erase(id)
 	objects.erase(id)
 	_meters.erase(id)
 
@@ -121,6 +124,29 @@ func _measure() -> void:
 		if not _meters.has(id):
 			_meters[id] = RateMeter.new(window_s, time, amount)
 		(_meters[id] as RateMeter).record(time, amount)
+
+
+## Zeitanteile der Zustände (arbeitet, wartet, Ausgang voll ...) pro Gebäude, gleitend über
+## das Messfenster: so sieht man, warum eine Maschine nicht ihr Soll schafft.
+func _track_states(delta: float) -> void:
+	var a: float = clampf(delta / maxf(window_s, 0.001), 0.0, 1.0)
+	for id: int in objects:
+		var o: Variant = objects[id]
+		if not o.has_method("state"):
+			continue
+		var st: String = o.state()
+		if not _shares.has(id):
+			_shares[id] = {st: 1.0}
+		var sh: Dictionary = _shares[id]
+		if not sh.has(st):
+			sh[st] = 0.0
+		for k: String in sh:
+			sh[k] = sh[k] * (1.0 - a) + (a if k == st else 0.0)
+
+
+## Zeitanteile der Zustände eines Gebäudes, z.B. {"arbeitet": 0.6, "wartet": 0.4}.
+func state_shares(id: int) -> Dictionary:
+	return _shares.get(id, {})
 
 
 ## Gesamtmenge, deren Zuwachs gemessen wird. -1 = nicht messen.

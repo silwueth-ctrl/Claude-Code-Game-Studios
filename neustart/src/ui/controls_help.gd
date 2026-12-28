@@ -31,6 +31,10 @@ Spawner kaufen Paletten ein, die Abgabe verkauft alles (auch Paletten)
 Gebäude und Bänder kosten Unterhalt pro Minute (nur im Live-Modus)
 Rot = zu wenig Geld. Im Minus läuft alles weiter, nur bauen geht nicht
 
+Infos
+Live-Modus: Linksklick auf ein Gebäude = Maschinen-Panel, auf freien Boden = Fabrik-Panel
+Edit-Modus: Taste I über dem Gebäude. Esc schliesst
+
 Zeit (nur im Live-Modus)
 Leertaste: Pause, + / -: schneller / langsamer (1x, 2x, 4x)
 

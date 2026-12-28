@@ -60,5 +60,8 @@ Die Datei sorgt dafür, dass das alte Projekt im Repo-Wurzelordner diesen Ordner
 22. Ausbaustufen I, II, III für alle Maschinen, Entpacker und Palettierer (data/tiers.json):
     im Edit-Modus Maus über die Maschine, Taste U. Schneller pro Stufe, kostet die Differenz,
     wird im Spielstand gespeichert.
+23. Infopanel rechts: im Live-Modus Linksklick auf ein Gebäude (Ist/Soll, Auslastung, Zeitanteile
+    arbeitet/wartet/Ausgang voll, Puffer, Engpass-Hinweis) oder auf freien Boden (ganze Fabrik,
+    Maschinen nach Auslastung mit Ursache). Im Edit-Modus Taste I.
 
 Nachweise (Screenshots): `production/qa/evidence/`

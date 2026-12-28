@@ -162,3 +162,19 @@ func test_two_stage_chain_delivers_steel() -> String:
 	if absf(ist - 15.0) > 2.5:
 		return "Stahlwerk sollte nahe 15 pro Min sein, war %.1f" % ist
 	return "" if steel >= 20 else "nur %d Stahl geliefert" % steel
+
+
+func test_state_shares_follow_machine_state() -> String:
+	var mode := ModeState.new()
+	var sim := Simulation.new()
+	sim.mode = mode
+	sim.belts = BeltSystem.new()
+	sim.buildings = BuildingGrid.new()
+	sim.window_s = 10.0
+	sim.objects[1] = SimMachine.new({"eisenerz": 1}, {"eisen": 1}, 1.0, 10)
+	for i in 100:
+		sim.step(0.1)  # nichts kommt an: wartet die ganze Zeit
+	var w: float = float(sim.state_shares(1).get(SimMachine.STATE_WAITING, 0.0))
+	sim.free()
+	mode.free()
+	return "" if w > 0.99 else "Wartet-Anteil falsch: %s" % w

@@ -154,6 +154,19 @@ func _ready() -> void:
 		return "Grundstück geleert."
 	cmds.set_debug_stats = func(on: bool) -> void: docks.debug_stats = on
 	cmds.set_bottlenecks = func(on: bool) -> void: docks.show_bottlenecks = on
+	var info := InfoPanel.new()
+	info.sim = sim
+	info.data = data
+	info.buildings = building_grid
+	info.plots = builder.grid
+	info.docks = docks
+	info.rig = rig
+	info.mode = mode
+	info.economy = economy
+	info.cell_size = CELL_SIZE_M
+	info.good_ratio = docks.good_ratio
+	info.ok_ratio = docks.ok_ratio
+	add_child(info)
 	var console := DebugConsole.new()
 	console.commands = cmds
 	add_child(console)
