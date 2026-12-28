@@ -47,4 +47,18 @@ Die Datei sorgt dafür, dass das alte Projekt im Repo-Wurzelordner diesen Ordner
     (T-Stück) und Verteiler-Ausgänge öffnen die Wange, Bänder laufen ein Stück in Gebäude und
     Verteiler hinein, offene Enden bekommen eine Umlenkrolle.
 
+19. Alle Produkte und Maschinen aus der kanonischen Rezeptliste (Konzept) als Daten: 115 Waren
+    plus Paletten, 119 Gebäude (Spawner für jeden Rohstoff, alle Maschinen Stufe 1 bis Endmontage).
+    Erzeugt mit `python3 tools/data/rezepte.py` (Mengen, Zeiten, Preise sind Platzhalter).
+    Ein Test prüft, dass alle 7 Referenz-Endprodukte von den Rohstoffen aus baubar sind.
+20. Baumenü links unten (Kategorien, Suche, Kacheln mit Preis, Tooltip mit Rezept), Glas-Stil.
+    Tasten: 1 Grundstück, 2 Förderband, 3 Verteiler, 4 bis 9 zuletzt gebaute Gebäude.
+21. Debug-Konsole (F1 oder Taste links neben der 1) mit allen Befehlen aus dem Konzept:
+    /spawnbox, /money, /freebuild, /clearfactory, /unlockall, /speed, /pause, /resume,
+    /debugstats, /showbottlenecks, /god, /help. Zeitsteuerung oben: Pause, 1x, 2x, 4x
+    (Leertaste, + und -).
+22. Ausbaustufen I, II, III für alle Maschinen, Entpacker und Palettierer (data/tiers.json):
+    im Edit-Modus Maus über die Maschine, Taste U. Schneller pro Stufe, kostet die Differenz,
+    wird im Spielstand gespeichert.
+
 Nachweise (Screenshots): `production/qa/evidence/`

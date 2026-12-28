@@ -19,6 +19,8 @@ static func to_dict(plots: PlotGrid, buildings: BuildingGrid, belts: BeltSystem,
 	for id: int in buildings.ids():
 		var it: Dictionary = buildings.get_item(id)
 		var entry: Dictionary = {"type": it["type"], "rect": _rect_arr(it["rect"]), "dir": _vec_arr(it["dir"])}
+		if int(it.get("tier", 1)) > 1:
+			entry["tier"] = int(it["tier"])
 		if objects.has(id) and objects[id].has_method("get_state"):
 			entry["state"] = objects[id].get_state()
 		b.append(entry)
@@ -58,7 +60,8 @@ static func parse(text: String) -> Dictionary:
 			var dir: Variant = _to_vec(e.get("dir"))
 			if r != null and dir != null:
 				var state: Dictionary = e["state"] if e.get("state") is Dictionary else {}
-				buildings.append({"type": e["type"], "rect": r, "dir": dir, "state": state})
+				buildings.append({"type": e["type"], "rect": r, "dir": dir, "state": state,
+						"tier": maxi(int(e.get("tier", 1)), 1)})
 	var belts: Array = []
 	for e: Variant in _arr(d, "belts"):
 		if e is Dictionary:

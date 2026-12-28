@@ -67,8 +67,18 @@ func can_place(rect: Rect2i, plot: Rect2i) -> bool:
 func add(type_id: String, rect: Rect2i, plot_id: int, dir: Vector2i) -> int:
 	var id: int = _next_id
 	_next_id += 1
-	_items[id] = {"type": type_id, "rect": rect, "plot": plot_id, "dir": dir}
+	_items[id] = {"type": type_id, "rect": rect, "plot": plot_id, "dir": dir, "tier": 1}
 	return id
+
+
+## Ausbaustufe eines Gebäudes (1 = Stufe I).
+func tier(id: int) -> int:
+	return int(_items.get(id, {}).get("tier", 1))
+
+
+func set_tier(id: int, value: int) -> void:
+	if _items.has(id):
+		_items[id]["tier"] = maxi(value, 1)
 
 
 ## id des Gebäudes auf dieser Zelle, oder -1.

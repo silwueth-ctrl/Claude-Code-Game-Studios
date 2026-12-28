@@ -94,6 +94,9 @@ func _ready() -> void:
 		belt_builder.empty_pallet_model = str((belt_cfg as Dictionary).get("empty_pallet_model", ""))
 		docks.empty_pallet_model = belt_builder.empty_pallet_model
 	docks.changed.connect(belt_builder.refresh_rect)
+	var tier_cfg: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/tiers.json"))
+	if tier_cfg is Dictionary and (tier_cfg as Dictionary).get("tiers") is Array:
+		docks.tiers = (tier_cfg as Dictionary)["tiers"]
 	add_child(belt_builder)
 
 	builder.on_plot_removed = func(plot_id: int) -> void:

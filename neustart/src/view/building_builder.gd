@@ -34,6 +34,8 @@ var _slots: Dictionary = {}  # Gebäude-id -> {"holder", "base", "enter", "size"
 ## Leere Palette (aus data/belts.json) für Paletten-Waren ohne eigenes Modell.
 var empty_pallet_model: String = ""
 var _scenes: Dictionary = {}
+## Ausbaustufen aus data/tiers.json: [{"name", "speed", "cost_factor"}]. Leer = keine Stufen.
+var tiers: Array = []
 ## Debug (/debugstats): mehr Zahlen an jeder Maschine.
 var debug_stats: bool = false
 ## Debug (/showbottlenecks): rote Ringe um Maschinen, die warten oder blockiert sind.
@@ -96,6 +98,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
+		return
+	if key.physical_keycode == KEY_U and _upgrade_hovered():
+		get_viewport().set_input_as_handled()
 		return
 	if key.physical_keycode == KEY_DELETE and _remove_hovered():
 		get_viewport().set_input_as_handled()
@@ -196,6 +201,56 @@ func add_building(type_id: String, rect: Rect2i, plot_id: int, dir: Vector2i) ->
 	return id
 
 
+## Rüstet die Maschine unter der Maus eine Stufe auf (kostet die Differenz). false = geht nicht.
+func _upgrade_hovered() -> bool:
+	if not _has_hover:
+		return false
+	var id: int = buildings.building_at(_hover_cell)
+	if id < 0 or not can_upgrade(id):
+		return false
+	var def: Dictionary = data.buildings[buildings.get_item(id)["type"]]
+	var t: int = buildings.tier(id)
+	var price: float = float(def.get("cost", 0.0)) * (tier_cost_factor(t + 1) - tier_cost_factor(t))
+	if economy != null and not economy.pay_build(price):
+		return false
+	apply_tier(id, t + 1)
+	return true
+
+
+## Hat das Gebäude Stufen und ist es noch nicht auf der höchsten?
+func can_upgrade(id: int) -> bool:
+	var o: Variant = sim.objects.get(id)
+	var tiered: bool = o is SimMachine or o is SimUnpacker or o is SimPalletizer
+	return tiered and buildings.tier(id) < tiers.size()
+
+
+## Setzt die Ausbaustufe und passt das Tempo der Simulation an.
+func apply_tier(id: int, t: int) -> void:
+	var o: Variant = sim.objects.get(id)
+	if tiers.is_empty() or not (o is SimMachine or o is SimUnpacker or o is SimPalletizer):
+		return
+	t = clampi(t, 1, tiers.size())
+	buildings.set_tier(id, t)
+	var def: Dictionary = data.buildings[buildings.get_item(id)["type"]]
+	var base: float = float(def["recipe"]["seconds"]) if def.has("recipe") else float(def.get("seconds", 2.0))
+	o.seconds = maxf(base / float(tiers[t - 1].get("speed", 1.0)), 0.01)
+
+
+func tier_cost_factor(t: int) -> float:
+	if tiers.is_empty():
+		return 1.0
+	return float(tiers[clampi(t, 1, tiers.size()) - 1].get("cost_factor", 1.0))
+
+
+## Name mit Stufe, z.B. "Hochofen II" (Stufe I ohne Zusatz).
+func display_name(id: int) -> String:
+	var name: String = str(data.buildings[buildings.get_item(id)["type"]]["name"])
+	var t: int = buildings.tier(id)
+	if t > 1 and t <= tiers.size():
+		name += " " + str(tiers[t - 1]["name"])
+	return name
+
+
 func _remove_hovered() -> bool:
 	if not _has_hover:
 		return false
@@ -212,7 +267,7 @@ func _remove(id: int) -> void:
 	if old_rect is Rect2i:
 		changed.emit.call_deferred(old_rect)
 	if economy != null and data.buildings.has(type_id):
-		economy.refund_build(float(data.buildings[type_id].get("cost", 0.0)))
+		economy.refund_build(float(data.buildings[type_id].get("cost", 0.0)) * tier_cost_factor(buildings.tier(id)))
 	buildings.remove(id)
 	sim.forget(id)
 	_anims.erase(id)
@@ -268,7 +323,7 @@ func _update_labels() -> void:
 				st += " %d %%" % int(u.progress_ratio() * 100.0)
 			elif st == SimUnpacker.STATE_BLOCKED:
 				st = "gibt aus: noch %d %s" % [u.out_count, what]
-			l.text = "Entpacker\n%s %.1f pro Min\n%s\nPaletten im Eingang %d/%d" % [what,
+			l.text = display_name(id) + "\n%s %.1f pro Min\n%s\nPaletten im Eingang %d/%d" % [what,
 					sim.rate_per_min(id), st, u.queue.size(), u.capacity]
 		elif o is SimPalletizer:
 			var pz := o as SimPalletizer
@@ -278,11 +333,11 @@ func _update_labels() -> void:
 						if not pz.current.is_empty() else "wartet auf Ware"
 			elif st2 == SimPalletizer.STATE_WORKING:
 				st2 += " %d %%" % int(pz.progress_ratio() * 100.0)
-			l.text = "Palettierer\n%.1f Paletten pro Min\n%s\nfertig im Ausgang %d/%d" % [
+			l.text = display_name(id) + "\n%.1f Paletten pro Min\n%s\nfertig im Ausgang %d/%d" % [
 					sim.rate_per_min(id), st2, pz.out.size(), pz.capacity]
 		elif o is SimMachine:
 			var m := o as SimMachine
-			var name: String = data.buildings[buildings.get_item(id)["type"]]["name"]
+			var name: String = display_name(id)
 			var ist: float = sim.rate_per_min(id)
 			var soll: float = sim.target_per_min(id)
 			var ratio: float = ist / soll if soll > 0.0 else 0.0

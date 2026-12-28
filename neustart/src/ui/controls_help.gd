@@ -22,6 +22,7 @@ Entpacker, Palettierer, Maschinen: Linksklick im Grundstück, R dreht
 Förderband: ziehen = Gerade, am Bandende ansetzen = Kurve
    einzelner Klick baut ein Stück, R dreht es
 Verteiler (Box mit Vorhängen): Klick auf ein Band, teilt nach vorne, links, rechts auf
+U über einer Maschine: eine Stufe aufrüsten (I, II, III = schneller)
 Rechtsklick oder Entf: abreissen (Gebäude zuerst, dann Grundstück)
 
 Geld

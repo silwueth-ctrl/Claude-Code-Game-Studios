@@ -1,0 +1,8 @@
+{
+	"_info": "Ausbaustufen jeder Maschine (Konzept: Hochofen I/II/III). speed = Tempo-Faktor (Dauer pro Durchgang geteilt durch speed), cost_factor = Baupreis-Faktor gegenüber Stufe I. Aufrüsten im Edit-Modus: Maus über die Maschine, Taste U. Kostet die Differenz, Abreissen gibt den vollen Wert zurück. Platzhalterwerte.",
+	"tiers": [
+		{ "name": "I", "speed": 1.0, "cost_factor": 1.0 },
+		{ "name": "II", "speed": 1.5, "cost_factor": 1.8 },
+		{ "name": "III", "speed": 2.0, "cost_factor": 3.0 }
+	]
+}

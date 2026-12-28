@@ -82,3 +82,15 @@ func test_round_trip_keeps_items_and_contents() -> String:
 func test_reads_old_version_1() -> String:
 	var s: Dictionary = SaveGame.parse('{"version":1,"plots":[[0,0,5,5]],"buildings":[],"belts":[{"cell":[1,1],"dir":[1,0],"split":false}]}')
 	return "" if not s.is_empty() and s["belts"][0]["items"].is_empty() else "alter Spielstand nicht lesbar"
+
+
+func test_tier_is_saved_and_old_saves_default_to_one() -> String:
+	var plots := PlotGrid.new(Rect2i(-50, -50, 100, 100))
+	plots.place(Rect2i(0, 0, 10, 6))
+	var bg := BuildingGrid.new()
+	var id: int = bg.add("hochofen", Rect2i(3, 1, 3, 3), 1, Vector2i(1, 0))
+	bg.set_tier(id, 3)
+	bg.add("stahlwerk", Rect2i(6, 1, 3, 3), 1, Vector2i(1, 0))
+	var s: Dictionary = SaveGame.parse(JSON.stringify(SaveGame.to_dict(plots, bg, BeltSystem.new())))
+	var tiers: Array = [s["buildings"][0]["tier"], s["buildings"][1]["tier"]]
+	return "" if tiers == [3, 1] else "Stufen falsch: %s" % [tiers]

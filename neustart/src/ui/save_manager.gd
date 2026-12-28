@@ -101,6 +101,7 @@ func load_game() -> bool:
 		var plot_id: int = plot_builder.grid.plot_at(rect.position)
 		if plot_id >= 0 and building_builder.buildings.can_place(rect, plot_builder.grid.get_rect(plot_id)):
 			var id: int = building_builder.add_building(b["type"], rect, plot_id, b["dir"])
+			building_builder.apply_tier(id, int(b.get("tier", 1)))
 			var o: Variant = building_builder.sim.objects.get(id)
 			if o != null and not (b["state"] as Dictionary).is_empty():
 				o.set_state(b["state"])
