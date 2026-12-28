@@ -12,6 +12,8 @@ var buffer: int = 0
 ## Ausgang: insgesamt angenommene Stück.
 var delivered: int = 0
 var _progress: float = 0.0
+## Test-Quelle (/spawnbox): Ware und Rate gehören zum einzelnen Gebäude und kommen in den Spielstand.
+var custom: bool = false
 
 
 func _init(input: bool, product: String, rate: float, buffer_size: int) -> void:
@@ -44,11 +46,19 @@ func take_one() -> bool:
 
 ## Zustand für den Spielstand.
 func get_state() -> Dictionary:
-	return {"buffer": buffer, "delivered": delivered, "progress": _progress}
+	var d: Dictionary = {"buffer": buffer, "delivered": delivered, "progress": _progress}
+	if custom:
+		d["product"] = product_id
+		d["rate"] = rate_per_min
+	return d
 
 
 ## Stellt den Zustand aus dem Spielstand wieder her (fehlende Werte bleiben, wie sie sind).
 func set_state(d: Dictionary) -> void:
+	if d.has("product"):
+		custom = true
+		product_id = str(d["product"])
+		rate_per_min = maxf(float(d.get("rate", rate_per_min)), 0.0)
 	buffer = clampi(int(d.get("buffer", buffer)), 0, capacity)
 	delivered = maxi(int(d.get("delivered", delivered)), 0)
 	_progress = clampf(float(d.get("progress", _progress)), 0.0, 1.0)

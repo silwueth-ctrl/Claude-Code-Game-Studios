@@ -33,7 +33,13 @@ var _anims: Dictionary = {}  # Gebäude-id -> AnimationPlayer des Modells (z.B. 
 var _slots: Dictionary = {}  # Gebäude-id -> {"holder", "base", "enter", "size", "empty", "shown"}
 ## Leere Palette (aus data/belts.json) für Paletten-Waren ohne eigenes Modell.
 var empty_pallet_model: String = ""
-var _scenes: Dictionary = {}  # Pfad -> PackedScene (Zwischenspeicher für Paletten-Modelle)
+var _scenes: Dictionary = {}
+## Debug (/debugstats): mehr Zahlen an jeder Maschine.
+var debug_stats: bool = false
+## Debug (/showbottlenecks): rote Ringe um Maschinen, die warten oder blockiert sind.
+var show_bottlenecks: bool = false
+var _marks: Dictionary = {}  # Gebäude-id -> MeshInstance3D (roter Ring)
+var _mark_mat: StandardMaterial3D  # Pfad -> PackedScene (Zwischenspeicher für Paletten-Modelle)
 var _hover_cell: Vector2i
 var _has_hover: bool = false
 var _right_press_pos: Vector2
@@ -65,6 +71,7 @@ func _process(_delta: float) -> void:
 	_update_labels()
 	_update_anims()
 	_update_slots()
+	_update_marks()
 
 
 ## Wird vom PlotBuilder gerufen, wenn ein Grundstück abgerissen wird: seine Gebäude verschwinden mit.
@@ -210,6 +217,9 @@ func _remove(id: int) -> void:
 	sim.forget(id)
 	_anims.erase(id)
 	_slots.erase(id)
+	if _marks.has(id):
+		(_marks[id] as Node).queue_free()
+		_marks.erase(id)
 	for dict: Dictionary in [_visuals, _labels]:
 		if dict.has(id):
 			(dict[id] as Node).queue_free()
@@ -243,7 +253,10 @@ func _update_labels() -> void:
 		l.modulate = Color.WHITE
 		if o is SimDock:
 			var d := o as SimDock
-			if d.is_input:
+			if d.custom:
+				l.text = "Test-Quelle: %s\n%s pro Min" % [data.product_name(d.product_id),
+						"unbegrenzt" if d.rate_per_min >= DebugCommands.INFINITE_RATE else str(d.rate_per_min)]
+			elif d.is_input:
 				l.text = "Spawner: %s\n%d / %d bereit" % [data.product_name(d.product_id), d.buffer, d.capacity]
 			else:
 				l.text = "Abgabe\n%d abgegeben\n%.1f pro Min" % [d.delivered, sim.rate_per_min(id)]
@@ -276,6 +289,11 @@ func _update_labels() -> void:
 			var product: String = data.product_name(m.recipe_out.keys()[0]) if not m.recipe_out.is_empty() else ""
 			l.text = "%s\n%s %.1f / %.0f pro Min  (%d %%)\n%s\n%s" % [name, product, ist, soll,
 					roundi(ratio * 100.0), _state_text(m), _inputs_text(m)]
+			if debug_stats:
+				var outs: PackedStringArray = []
+				for k: String in m.out_buffer:
+					outs.append("%s %d/%d" % [data.product_name(k), m.out_buffer[k], m.capacity])
+				l.text += "\nAusgang %s · %d Durchgänge" % [" · ".join(outs), m.cycles_done]
 			if not mode.is_edit or sim.time > 0.0:
 				l.modulate = _ratio_color(ratio)
 
@@ -377,6 +395,67 @@ func _vec3(v: Variant) -> Vector3:
 	if v is Array and (v as Array).size() == 3:
 		return Vector3(float(v[0]), float(v[1]), float(v[2]))
 	return Vector3.ZERO
+
+
+## Setzt eine Test-Quelle (/spawnbox) auf die Zelle: liefert product mit rate pro Minute.
+## Zeigt zu einem Nachbarband, das nicht in die Zelle hineinläuft, sonst nach +x.
+## Gibt die Antwort für die Konsole zurück.
+func place_spawnbox(cell: Vector2i, product: String, rate: float) -> String:
+	var plot_id: int = plots.plot_at(cell)
+	if plot_id < 0:
+		return "Die Maus muss auf einem Grundstück stehen."
+	var rect := Rect2i(cell, Vector2i.ONE)
+	if not buildings.can_place(rect, plots.get_rect(plot_id)) or belts.has_belt(cell):
+		return "Die Zelle ist schon belegt."
+	var dir := Vector2i(1, 0)
+	for d: Vector2i in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
+		if belts.has_belt(cell + d) and belts.cells[cell + d]["dir"] != -d:
+			dir = d
+			break
+	var id: int = add_building("spawnbox", rect, plot_id, dir)
+	var dock := sim.objects.get(id) as SimDock
+	if dock == null:
+		return "Test-Quelle fehlt in data/buildings.json."
+	dock.custom = true
+	dock.product_id = product
+	dock.rate_per_min = rate
+	return "Test-Quelle für %s gesetzt." % data.product_name(product)
+
+
+## Rote Ringe um Engpässe: Maschinen, die auf eine Zutat warten oder deren Ausgang voll ist,
+## und Entpacker/Palettierer, die nicht ausgeben können.
+func _update_marks() -> void:
+	for id: int in sim.objects:
+		var o: Variant = sim.objects[id]
+		var bad: bool = false
+		if show_bottlenecks and sim.time > 0.0:
+			if o is SimMachine:
+				bad = (o as SimMachine).state() != SimMachine.STATE_WORKING
+			elif o is SimUnpacker:
+				bad = (o as SimUnpacker).state() == SimUnpacker.STATE_BLOCKED
+			elif o is SimPalletizer:
+				bad = (o as SimPalletizer).state() == SimPalletizer.STATE_BLOCKED
+		if bad and not _marks.has(id):
+			_marks[id] = _make_mark(buildings.get_item(id)["rect"])
+			add_child(_marks[id])
+		if _marks.has(id):
+			(_marks[id] as Node3D).visible = bad
+
+
+func _make_mark(rect: Rect2i) -> MeshInstance3D:
+	if _mark_mat == null:
+		_mark_mat = _solid(Color(1.0, 0.2, 0.2))
+		_mark_mat.emission_enabled = true
+		_mark_mat.emission = Color(1.0, 0.1, 0.1)
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	var r: float = maxf(rect.size.x, rect.size.y) * cell_size * 0.62
+	torus.inner_radius = r - 0.18
+	torus.outer_radius = r
+	ring.mesh = torus
+	ring.material_override = _mark_mat
+	ring.position = _rect_center(rect, 0.12)
+	return ring
 
 
 ## Zustand in Worten: arbeitet, wartet auf welche Zutat, oder Ausgang voll.

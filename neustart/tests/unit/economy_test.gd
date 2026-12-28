@@ -105,3 +105,13 @@ func test_upkeep_costs_money_even_when_idle() -> String:
 	if absf(bal - 968.0) > 0.5:
 		return "nach 1 Min sollte das Konto 968 sein, ist %.1f" % bal
 	return "" if absf(profit + 32.0) < 1.0 else "Gewinn sollte -32 pro Min sein, war %.1f" % profit
+
+
+func test_free_build_costs_nothing_and_refunds_nothing() -> String:
+	var e := Economy.new()
+	e.set_balance(100.0)
+	e.free_build = true
+	if not e.pay_build(5000.0) or e.balance != 100.0:
+		return "Gratis bauen hat Geld abgezogen oder verweigert"
+	e.refund_build(5000.0)
+	return "" if e.balance == 100.0 else "Abreissen hat im Gratis-Modus Geld gegeben"

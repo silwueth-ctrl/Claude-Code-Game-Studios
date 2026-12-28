@@ -6,6 +6,11 @@ extends RefCounted
 
 signal changed(balance: float)
 
+## Debug (/freebuild): Bauen kostet nichts, Abreissen gibt nichts zurück.
+var free_build: bool = false
+## Debug (/money infinite): Geld spielt keine Rolle, Anzeige "unbegrenzt".
+var infinite: bool = false
+
 var currency: String = "Fr."
 var start_money: float = 10000.0
 var refund_ratio: float = 1.0
@@ -64,20 +69,22 @@ func plot_cost(rect: Rect2i) -> float:
 
 
 func can_afford(cost: float) -> bool:
-	return cost <= 0.0 or balance >= cost
+	return cost <= 0.0 or free_build or infinite or balance >= cost
 
 
 ## Bezahlt einen Bau. Gibt false zurück (und bucht nichts), wenn das Geld nicht reicht.
 func pay_build(cost: float) -> bool:
 	if not can_afford(cost):
 		return false
+	if free_build or infinite:
+		return true
 	set_balance(balance - cost)
 	return true
 
 
 ## Abreissen: gibt refund_ratio der Baukosten zurück.
 func refund_build(cost: float) -> void:
-	if cost > 0.0:
+	if cost > 0.0 and not (free_build or infinite):
 		set_balance(balance + cost * refund_ratio)
 
 

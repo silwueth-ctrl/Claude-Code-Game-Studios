@@ -128,6 +128,32 @@ func _ready() -> void:
 		if not menu.category_colors.has(cat) and data.buildings[id].has("color"):
 			menu.category_colors[cat] = Color.from_string(str(data.buildings[id]["color"]), Color.GRAY)
 	add_child(menu)
+	var time_hud := TimeHud.new()
+	time_hud.sim = sim
+	time_hud.mode = mode
+	add_child(time_hud)
+	var cmds := DebugCommands.new()
+	cmds.economy = economy
+	cmds.sim = sim
+	cmds.data = data
+	var mouse_cell := func() -> Variant:
+		return rig.ground_cell_at(get_viewport().get_mouse_position(), CELL_SIZE_M)
+	cmds.spawnbox = func(pid: String, rate: float) -> String:
+		var c: Variant = mouse_cell.call()
+		return docks.place_spawnbox(c, pid, rate) if c != null else "Die Maus zeigt nicht auf den Boden."
+	cmds.clear_factory = func() -> String:
+		var c: Variant = mouse_cell.call()
+		var plot_id: int = builder.grid.plot_at(c) if c != null else -1
+		if plot_id < 0:
+			return "Die Maus muss auf einem Grundstück stehen."
+		docks.remove_on_plot(plot_id)
+		belt_builder.remove_in_rect(builder.grid.get_rect(plot_id))
+		return "Grundstück geleert."
+	cmds.set_debug_stats = func(on: bool) -> void: docks.debug_stats = on
+	cmds.set_bottlenecks = func(on: bool) -> void: docks.show_bottlenecks = on
+	var console := DebugConsole.new()
+	console.commands = cmds
+	add_child(console)
 
 
 func _add_environment() -> void:

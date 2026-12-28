@@ -20,12 +20,34 @@ var economy: Economy
 var _profit_meter: RateMeter
 ## Gebäudetyp -> Unterhalt pro Minute (aus data/buildings.json).
 var upkeep_per_min: Dictionary = {}
+## Zeitsteuerung (Konzept: Pause + feste Stufen 1x, 2x, 4x).
+const SPEEDS: Array[int] = [1, 2, 4]
+var speed: int = 1
+var paused: bool = false
+
+signal time_changed(paused: bool, speed: int)
 
 
 func _physics_process(delta: float) -> void:
-	if mode.is_edit:
+	if mode.is_edit or paused:
 		return
-	step(delta)
+	# Schneller laufen = mehrere gleich grosse Schritte, damit die Rechnung genau bleibt
+	for i in speed:
+		step(delta)
+
+
+## Setzt die Geschwindigkeit (nur 1, 2 oder 4). Gibt false zurück bei anderem Wert.
+func set_speed(value: int) -> bool:
+	if not SPEEDS.has(value):
+		return false
+	speed = value
+	time_changed.emit(paused, speed)
+	return true
+
+
+func set_paused(value: bool) -> void:
+	paused = value
+	time_changed.emit(paused, speed)
 
 
 ## Ein Simulationsschritt (auch für Tests ohne Szene).

@@ -222,6 +222,9 @@ def main():
         b = dict(old_b[bid])
         b["category"] = "Logistik"
         buildings.append(b)
+    buildings.append({"id": "spawnbox", "name": "Test-Quelle", "kind": "dock_in", "category": "Debug",
+                      "debug": True, "size": [1, 1], "product": "eisenerz", "rate_per_min": 60, "buffer": 10,
+                      "cost": 0, "upkeep_per_min": 0, "color": "#c95ad0"})
     spawn_tpl = old_b["dock_in"]
     for name, cat, liquid, buy in RAW:
         pid = slug(name)

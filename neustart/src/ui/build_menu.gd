@@ -89,7 +89,7 @@ func categories() -> Array[String]:
 	var out: Array[String] = []
 	for id: String in data.buildings:
 		var c: String = str(data.buildings[id].get("category", "Sonstiges"))
-		if not out.has(c):
+		if not out.has(c) and not bool(data.buildings[id].get("debug", false)):
 			out.append(c)
 	return out
 
@@ -101,6 +101,8 @@ func matches(category: String, query: String) -> Array[String]:
 	var pool: Array = tools.recent if category == RECENT else data.buildings.keys()
 	for id: String in pool:
 		var def: Dictionary = data.buildings[id]
+		if bool(def.get("debug", false)):
+			continue
 		if category != ALL and category != RECENT and str(def.get("category", "Sonstiges")) != category:
 			continue
 		if q.is_empty() or _search_text(def).contains(q):

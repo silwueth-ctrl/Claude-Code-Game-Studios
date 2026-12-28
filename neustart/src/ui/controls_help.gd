@@ -30,6 +30,12 @@ Spawner kaufen Paletten ein, die Abgabe verkauft alles (auch Paletten)
 Gebäude und Bänder kosten Unterhalt pro Minute (nur im Live-Modus)
 Rot = zu wenig Geld. Im Minus läuft alles weiter, nur bauen geht nicht
 
+Zeit (nur im Live-Modus)
+Leertaste: Pause, + / -: schneller / langsamer (1x, 2x, 4x)
+
+Debug-Konsole
+F1 oder Taste links neben der 1: öffnen und schliessen, /help zeigt alle Befehle
+
 Spielstand
 Speichert automatisch und beim Schliessen
 Strg+S: jetzt speichern

@@ -29,7 +29,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	_balance.text = "Konto: " + economy.format(economy.balance)
+	_balance.text = "Konto: unbegrenzt" if economy.infinite else "Konto: " + economy.format(economy.balance)
 	_balance.add_theme_color_override("font_color",
 			Color(1.0, 0.5, 0.45) if economy.balance < 0.0 else Color(0.95, 0.95, 0.9))
 	_profit_timer -= delta
