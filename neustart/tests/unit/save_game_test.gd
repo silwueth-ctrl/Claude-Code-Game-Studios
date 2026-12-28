@@ -94,3 +94,16 @@ func test_tier_is_saved_and_old_saves_default_to_one() -> String:
 	var s: Dictionary = SaveGame.parse(JSON.stringify(SaveGame.to_dict(plots, bg, BeltSystem.new())))
 	var tiers: Array = [s["buildings"][0]["tier"], s["buildings"][1]["tier"]]
 	return "" if tiers == [3, 1] else "Stufen falsch: %s" % [tiers]
+
+
+func test_forklift_state_survives_parse() -> String:
+	var fs := ForkliftSystem.new()
+	fs.set_track(Vector2i(3, 4))
+	fs.set_track(Vector2i(4, 4))
+	fs.add_forklift(Vector2i(4, 4), "palette_eisen")
+	var d: Dictionary = SaveGame.to_dict(PlotGrid.new(Rect2i(0, 0, 10, 10)), BuildingGrid.new(), BeltSystem.new())
+	d["forklifts"] = fs.get_state()
+	var s: Dictionary = SaveGame.parse(JSON.stringify(d))
+	var fs2 := ForkliftSystem.new()
+	fs2.set_state(s.get("forklifts", {}))
+	return "" if fs2.tracks.size() == 2 and fs2.forklifts.size() == 1 else "Stapler gehen beim Speichern verloren"

@@ -13,7 +13,8 @@ H: Hilfe aus/ein
 Bauen (nur im Edit-Modus)
 Tab: Edit / Live wechseln
 Baumenü links unten: Kategorie wählen oder suchen, Kachel anklicken
-1 Grundstück, 2 Förderband, 3 Verteiler, 4 bis 9 zuletzt gebaute Gebäude
+1 Grundstück, 2 Förderband, 3 Verteiler, 4 Staplerweg, 5 Stapler,
+6 bis 0 zuletzt gebaute Gebäude
 Grundstück: Linksklick halten und ziehen (Esc bricht ab)
 Spawner (Rohstoff-Paletten) und Abgabe: Linksklick am Rand eines Grundstücks
 Entpacker, Palettierer, Maschinen: Linksklick im Grundstück, R dreht
@@ -22,6 +23,10 @@ Entpacker, Palettierer, Maschinen: Linksklick im Grundstück, R dreht
 Förderband: ziehen = Gerade, am Bandende ansetzen = Kurve
    einzelner Klick baut ein Stück, R dreht es
 Verteiler (Box mit Vorhängen): Klick auf ein Band, teilt nach vorne, links, rechts auf
+Lager: Palettenregale (Baumenü "Lager") brauchen Staplerwege daneben.
+   Staplerweg: ziehen wie ein Band, Stapler: Klick auf einen Weg.
+   Stapler holen Paletten von Spawnern, Palettierern und Empfangs-Docks ab und
+   bringen sie zu Entpackern, Abgabe oder Versand-Docks, sonst ins Regal.
 U über einer Maschine: eine Stufe aufrüsten (I, II, III = schneller)
 Rechtsklick oder Entf: abreissen (Gebäude zuerst, dann Grundstück)
 

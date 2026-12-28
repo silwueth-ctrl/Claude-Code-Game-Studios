@@ -9,6 +9,7 @@ extends CanvasLayer
 var plot_builder: PlotBuilder
 var building_builder: BuildingBuilder
 var belt_builder: BeltBuilder
+var track_builder: TrackBuilder
 var economy: Economy
 var file: String = "user://spielstand.json"
 var backup_file: String = "user://spielstand_vorher.json"
@@ -74,6 +75,8 @@ func save_game(show: bool) -> bool:
 	_since_save = 0.0
 	var d: Dictionary = SaveGame.to_dict(plot_builder.grid, building_builder.buildings, belt_builder.belts,
 			building_builder.sim.objects, economy)
+	if track_builder != null:
+		d["forklifts"] = track_builder.forklifts.get_state()
 	var f := FileAccess.open(file, FileAccess.WRITE)
 	if f == null:
 		_toast("Speichern fehlgeschlagen")
@@ -110,6 +113,8 @@ func load_game() -> bool:
 		if plot_builder.grid.plot_at(e["cell"]) >= 0 and building_builder.buildings.building_at(e["cell"]) < 0:
 			belts.append(e)
 	belt_builder.restore(belts)
+	if track_builder != null:
+		track_builder.restore(s.get("forklifts", {}))
 	if s.has("money"):
 		economy.set_balance(s["money"])
 		economy.operating_total = s["operating"]

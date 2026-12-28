@@ -1,5 +1,5 @@
 ## Welches Bau-Werkzeug aktiv ist. Taste 1 = Grundstück, 2 = Förderband, 3 = Verteiler,
-## 4 bis 9 = zuletzt gebaute Gebäude. Alle Gebäude wählt man im Baumenü (BuildMenu).
+## 4 = Staplerweg, 5 = Stapler, 6 bis 0 = zuletzt gebaute Gebäude. Alle Gebäude wählt man im Baumenü (BuildMenu).
 class_name ToolState
 extends Node
 
@@ -8,18 +8,21 @@ signal changed(tool: String)
 const PLOT: String = "plot"
 const BELT: String = "belt"
 const SPLITTER: String = "splitter"
-## So viele zuletzt gewählte Gebäude merkt sich das Werkzeug (Tasten 4 bis 9).
-const RECENT_MAX: int = 6
+const TRACK: String = "track"
+const FORKLIFT: String = "forklift"
+## So viele zuletzt gewählte Gebäude merkt sich das Werkzeug (Tasten 6 bis 0).
+const RECENT_MAX: int = 5
 
-## Feste Werkzeuge auf den Tasten 1, 2, 3.
-const FIXED: Array[String] = [PLOT, BELT, SPLITTER]
-const FIXED_KEYS: Array[Key] = [KEY_1, KEY_2, KEY_3]
-const RECENT_KEYS: Array[Key] = [KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9]
+## Feste Werkzeuge auf den Tasten 1 bis 5.
+const FIXED: Array[String] = [PLOT, BELT, SPLITTER, TRACK, FORKLIFT]
+const FIXED_KEYS: Array[Key] = [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5]
+const RECENT_KEYS: Array[Key] = [KEY_6, KEY_7, KEY_8, KEY_9, KEY_0]
 
 ## Alle Werkzeug-ids: erst die festen, dann alle Gebäude in Daten-Reihenfolge.
 var order: Array[String] = []
 ## Werkzeug-id -> Anzeigename
-var names: Dictionary = {PLOT: "Grundstück", BELT: "Förderband", SPLITTER: "Verteiler"}
+var names: Dictionary = {PLOT: "Grundstück", BELT: "Förderband", SPLITTER: "Verteiler",
+		TRACK: "Staplerweg", FORKLIFT: "Stapler"}
 ## Zuletzt gewählte Gebäude, neuestes zuerst.
 var recent: Array[String] = []
 var current: String = PLOT

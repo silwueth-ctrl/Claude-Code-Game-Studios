@@ -71,6 +71,8 @@ static func parse(text: String) -> Dictionary:
 				belts.append({"cell": cell, "dir": dir, "split": bool(e.get("split", false)),
 						"items": _items(e.get("items"))})
 	var out: Dictionary = {"plots": plots, "buildings": buildings, "belts": belts}
+	if d.get("forklifts") is Dictionary:
+		out["forklifts"] = d["forklifts"]
 	if d.get("money") is float or d.get("money") is int:
 		out["money"] = float(d["money"])
 		out["operating"] = float(d.get("operating", 0.0))

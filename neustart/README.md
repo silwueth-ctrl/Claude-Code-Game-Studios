@@ -66,5 +66,12 @@ Die Datei sorgt dafür, dass das alte Projekt im Repo-Wurzelordner diesen Ordner
 24. Fabriken koppeln (Logistik): Versand-Dock und Empfangs-Dock. Ein Versand-Dock koppelt sich
     selbst mit dem nächsten freien Empfangs-Dock auf einem anderen Grundstück (bis 40 Zellen),
     gestrichelte Linie zeigt die Kopplung. Ware geht ohne Fahrzeug direkt hinüber.
+25. Lager: Palettenregale (Baumenü "Lager", 3 × 1 Zellen, 12 Plätze, beliebig gemischt). Ein Regal
+    braucht einen Staplerweg daneben. Fabrik-Panel zeigt "X von Y Regalplätzen belegt", wartende
+    Paletten, Stapler-Auslastung und den Engpass. Notausgang: "Lager an Händler verkaufen" (70 %).
+26. Staplerwege (Taste 4, ziehen wie ein Band) und Stapler (Taste 5, Klick auf einen Weg). Stapler
+    suchen sich selbst Aufträge: Paletten von Spawnern, Palettierern und Empfangs-Docks zu Entpackern,
+    Abgabe oder Versand-Docks, sonst ins Regal, und aus dem Regal wieder zu Abnehmern. Kürzester Weg
+    im Netz, warten vor besetzten Zellen, weichen aus. Werte in `data/forklifts.json`.
 
 Nachweise (Screenshots): `production/qa/evidence/`

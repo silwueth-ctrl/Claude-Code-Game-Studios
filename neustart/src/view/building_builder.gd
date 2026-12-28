@@ -43,6 +43,9 @@ var show_bottlenecks: bool = false
 var _marks: Dictionary = {}  # Gebäude-id -> MeshInstance3D (roter Ring)
 ## Gekoppelte Docks: Gebäude-id -> id des Gegenstücks (in beide Richtungen eingetragen).
 var links: Dictionary = {}
+## Staplerwege: dort darf kein Gebäude stehen (darf null sein).
+var forklifts: ForkliftSystem
+var _rack_loads: Dictionary = {}  # Regal-id -> Array[Node3D] (eine Palette pro Platz)
 var _link_lines: Dictionary = {}  # Versand-id -> Node3D (Linie zum Empfang)
 var _mark_mat: StandardMaterial3D  # Pfad -> PackedScene (Zwischenspeicher für Paletten-Modelle)
 var _hover_cell: Vector2i
@@ -76,6 +79,7 @@ func _process(_delta: float) -> void:
 	_update_labels()
 	_update_anims()
 	_update_slots()
+	_update_racks()
 	_update_marks()
 
 
@@ -132,7 +136,7 @@ func _placement() -> Dictionary:
 		var plot_rect: Rect2i = plots.get_rect(plot_id)
 		# Ins Grundstück schieben, falls es übersteht (Docks rasten so am Rand ein).
 		rect.position = rect.position.clamp(plot_rect.position, plot_rect.end - size)
-		ok = buildings.can_place(rect, plot_rect) and not _covers_belt(rect) \
+		ok = buildings.can_place(rect, plot_rect) and not _covers_belt(rect) and not _covers_track(rect) \
 				and (economy == null or economy.can_afford(float(def.get("cost", 0.0))))
 		if is_dock:
 			var inward: Vector2i = BuildingGrid.edge_inward(rect, plot_rect)
@@ -140,6 +144,16 @@ func _placement() -> Dictionary:
 			if inward != Vector2i.ZERO:
 				dir = inward
 	return {"rect": rect, "plot": plot_id, "dir": dir, "ok": ok}
+
+
+func _covers_track(rect: Rect2i) -> bool:
+	if forklifts == null:
+		return false
+	for x in range(rect.position.x, rect.end.x):
+		for y in range(rect.position.y, rect.end.y):
+			if forklifts.has_track(Vector2i(x, y)):
+				return true
+	return false
 
 
 func _covers_belt(rect: Rect2i) -> bool:
@@ -181,6 +195,8 @@ func add_building(type_id: String, rect: Rect2i, plot_id: int, dir: Vector2i) ->
 					int(def.get("buffer", 2)))
 		"link_out", "link_in":
 			sim.objects[id] = SimLink.new(def["kind"] == "link_out", int(def.get("buffer", 20)))
+		"rack":
+			sim.objects[id] = SimRack.new(int(def.get("places", 9)))
 	var v: Node3D = _make_visual(def, p["rect"], p["dir"], null)
 	add_child(v)
 	_visuals[id] = v
@@ -193,6 +209,8 @@ func add_building(type_id: String, rect: Rect2i, plot_id: int, dir: Vector2i) ->
 				ap.pause()
 				_anims[id] = ap
 	_setup_slot(id, def, v)
+	if sim.objects.get(id) is SimRack:
+		_setup_rack(id, def, rect)
 	if sim.objects.get(id) is SimLink:
 		_autolink(id)
 	var label := Label3D.new()
@@ -279,6 +297,10 @@ func _remove(id: int) -> void:
 	sim.forget(id)
 	_anims.erase(id)
 	_slots.erase(id)
+	if _rack_loads.has(id):
+		for n: Node3D in _rack_loads[id]:
+			n.queue_free()
+		_rack_loads.erase(id)
 	var orphan: int = _unlink(id)
 	if _marks.has(id):
 		(_marks[id] as Node).queue_free()
@@ -325,6 +347,9 @@ func _update_labels() -> void:
 				l.text = "Spawner: %s\n%d / %d bereit" % [data.product_name(d.product_id), d.buffer, d.capacity]
 			else:
 				l.text = "Abgabe\n%d abgegeben\n%.1f pro Min" % [d.delivered, sim.rate_per_min(id)]
+		elif o is SimRack:
+			var rk := o as SimRack
+			l.text = "Regal\n%d / %d Paletten" % [rk.slots.size(), rk.capacity]
 		elif o is SimLink:
 			var lk := o as SimLink
 			var partner_txt: String = "nicht verbunden (Gegenstück auf anderem Grundstück bauen)"
@@ -471,6 +496,57 @@ func _vec3(v: Variant) -> Vector3:
 	if v is Array and (v as Array).size() == 3:
 		return Vector3(float(v[0]), float(v[1]), float(v[2]))
 	return Vector3.ZERO
+
+
+## Legt für jeden Regalplatz eine (zunächst unsichtbare) Palette an: Fächer entlang der langen
+## Seite, Ebenen aus buildings.json "slot_heights".
+func _setup_rack(id: int, def: Dictionary, rect: Rect2i) -> void:
+	var r := sim.objects[id] as SimRack
+	var heights: Array = def.get("slot_heights", [0.15, 1.25, 2.35])
+	var long_x: bool = rect.size.x >= rect.size.y
+	var bays: int = maxi(rect.size.x if long_x else rect.size.y, 1)
+	var per_level: int = maxi(ceili(float(r.capacity) / heights.size()), 1)
+	var center: Vector3 = _rect_center(rect, 0.0)
+	var length: float = bays * cell_size
+	var nodes: Array[Node3D] = []
+	for i in r.capacity:
+		var level: int = i / per_level
+		var bay: int = i % per_level
+		var along: float = (float(bay) + 0.5) / per_level * length - length * 0.5
+		var n := Node3D.new()
+		n.position = center + (Vector3(along, 0, 0) if long_x else Vector3(0, 0, along)) \
+				+ Vector3(0, float(heights[mini(level, heights.size() - 1)]), 0)
+		n.visible = false
+		add_child(n)
+		nodes.append(n)
+	_rack_loads[id] = nodes
+
+
+## Zeigt in jedem Regalplatz die eingelagerte Palette (Holzpalette mit Ladung in der Warenfarbe).
+func _update_racks() -> void:
+	for id: int in _rack_loads:
+		var r := sim.objects.get(id) as SimRack
+		if r == null:
+			continue
+		var nodes: Array = _rack_loads[id]
+		for i in nodes.size():
+			var n: Node3D = nodes[i]
+			var p: String = r.slots[i] if i < r.slots.size() else ""
+			if str(n.get_meta("p", "")) != p:
+				n.set_meta("p", p)
+				for c: Node in n.get_children():
+					c.queue_free()
+				if not p.is_empty():
+					_add_pallet_box(n, p)
+			n.visible = not p.is_empty()
+
+
+## Holzpalette mit farbiger Ladung (Inhalt der Palette), unten auf Höhe 0 des Knotens.
+func _add_pallet_box(parent: Node3D, pallet_id: String) -> void:
+	var shown: String = str(data.products[pallet_id].get("pallet_of", "")) if data.products.has(pallet_id) else ""
+	_add_box(parent, Vector3(1.2, 0.12, 1.0), Vector3(0, 0.06, 0), _mats["wood"])
+	_add_box(parent, Vector3(1.05, 0.5, 0.9), Vector3(0, 0.37, 0),
+			_product_mat(shown if data.products.has(shown) else pallet_id))
 
 
 ## Koppelt ein Versand- oder Empfangs-Dock mit dem nächsten freien Gegenstück auf einem
@@ -669,6 +745,8 @@ func _make_visual(def: Dictionary, rect: Rect2i, dir: Vector2i, ghost_mat: Stand
 		_add_box(root, plate, fwd * depth + Vector3(0, 0.7, 0), m.call("port_out"))
 		_add_box(root, plate, -fwd * depth + Vector3(0, 0.7, 0), m.call("port_in"))
 		_add_arrow(root, Vector2(dir), 3.15, m.call("arrow"))
+	elif kind == "rack":
+		_make_rack(root, def, sx, sz, ghost_mat)
 	elif _has_model(def):
 		_add_model(root, def, dir, sx, sz, ghost_mat)
 	elif kind == "unpacker" or kind == "palletizer":
@@ -690,6 +768,42 @@ func _make_visual(def: Dictionary, rect: Rect2i, dir: Vector2i, ghost_mat: Stand
 			else:
 				_add_box(root, Vector3(0.9, 0.9, 0.9), top + Vector3(0, 0.45, 0), pm)
 	return root
+
+
+## Palettenregal massgenau aus Teilen (wie die Bänder): blaue Ständer, orange Traversen,
+## graue Fachböden auf den Höhen aus "slot_heights", ein Fach pro Zelle der langen Seite.
+func _make_rack(root: Node3D, def: Dictionary, sx: float, sz: float, ghost_mat: StandardMaterial3D) -> void:
+	if not _mats.has("rack_upright"):
+		_mats["rack_upright"] = _solid(Color(0.22, 0.42, 0.72))
+		_mats["rack_beam"] = _solid(Color(0.95, 0.55, 0.18))
+		_mats["rack_deck"] = _solid(Color(0.72, 0.75, 0.78))
+	var up: StandardMaterial3D = ghost_mat if ghost_mat else _mats["rack_upright"]
+	var beam: StandardMaterial3D = ghost_mat if ghost_mat else _mats["rack_beam"]
+	var deck: StandardMaterial3D = ghost_mat if ghost_mat else _mats["rack_deck"]
+	var heights: Array = def.get("slot_heights", [0.12, 1.22, 2.32, 3.42])
+	var long_x: bool = sx >= sz
+	var length: float = maxf(sx, sz) - 0.2
+	var depth: float = minf(sx, sz) - 0.5
+	var bays: int = maxi(roundi(maxf(sx, sz) / cell_size), 1)
+	var top: float = float(heights[heights.size() - 1]) + 1.0
+	var along := func(a: float, b: float) -> Vector3: return Vector3(a, 0, b) if long_x else Vector3(b, 0, a)
+	var size3 := func(a: float, h: float, b: float) -> Vector3: return Vector3(a, h, b) if long_x else Vector3(b, h, a)
+	# Ständer an jeder Fachgrenze, vorne und hinten, mit Querstreben in der Tiefe
+	for i in bays + 1:
+		var a: float = -length * 0.5 + length * float(i) / bays
+		for side: float in [-0.5, 0.5]:
+			_add_box(root, size3.call(0.1, top, 0.1), along.call(a, side * depth) + Vector3(0, top * 0.5, 0), up)
+		for h: float in [0.5, top * 0.5, top - 0.3]:
+			_add_box(root, size3.call(0.06, 0.06, depth), along.call(a, 0.0) + Vector3(0, h, 0), up)
+	# Traversen und Böden pro Ebene (die unterste Ebene steht auf dem Boden)
+	for li in heights.size():
+		var y: float = float(heights[li])
+		if li > 0:
+			for side: float in [-0.5, 0.5]:
+				_add_box(root, size3.call(length, 0.14, 0.08), along.call(0.0, side * depth) + Vector3(0, y - 0.09, 0), beam)
+			_add_box(root, size3.call(length, 0.04, depth), along.call(0.0, 0.0) + Vector3(0, y - 0.02, 0), deck)
+	for side: float in [-0.5, 0.5]:
+		_add_box(root, size3.call(length, 0.12, 0.08), along.call(0.0, side * depth) + Vector3(0, top - 0.06, 0), beam)
 
 
 ## Gibt es für dieses Gebäude ein 3D-Modell, das sich laden lässt?
@@ -721,8 +835,10 @@ func _add_model(root: Node3D, def: Dictionary, dir: Vector2i, sx: float, sz: flo
 	var inner := Node3D.new()
 	inner.rotation.y = turn
 	var fill: float = float(def.get("model_fill", 0.9))
-	var footprint: float = maxf(box.size.x, box.size.z)
-	var s: float = minf(sx, sz) * fill / maxf(footprint, 0.001)
+	# Lange Seite des Modells auf die lange Seite des Gebäudes (Regal 3 x 1), sonst wie bisher.
+	var long_b: float = maxf(maxf(box.size.x, box.size.z), 0.001)
+	var short_b: float = maxf(minf(box.size.x, box.size.z), 0.001)
+	var s: float = minf(maxf(sx, sz) / long_b, minf(sx, sz) / short_b) * fill
 	inner.scale = Vector3.ONE * s
 	var c: Vector3 = box.get_center()
 	model.position = Vector3(-c.x, -box.position.y, -c.z)
@@ -730,6 +846,9 @@ func _add_model(root: Node3D, def: Dictionary, dir: Vector2i, sx: float, sz: flo
 	holder.add_child(inner)
 	root.add_child(holder)
 	root.set_meta("model", model)
+	root.set_meta("model_scale", s)
+	if def["kind"] == "rack":
+		return  # ein Regal hat kein vorne und hinten
 	_add_arrow(root, Vector2(dir), box.size.y * s + 0.6, ghost_mat if ghost_mat else _mats["arrow"])
 
 

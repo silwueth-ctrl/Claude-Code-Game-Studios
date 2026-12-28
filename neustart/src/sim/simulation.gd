@@ -25,6 +25,12 @@ var upkeep_per_min: Dictionary = {}
 const SPEEDS: Array[int] = [1, 2, 4]
 var speed: int = 1
 var paused: bool = false
+## Staplerwege und Stapler (darf null sein, z. B. in Tests ohne Lager).
+var forklifts: ForkliftSystem
+## Unterhalt pro Stapler und Minute (aus data/forklifts.json).
+var forklift_upkeep_per_min: float = 0.0
+## Paletten-ids -> true (nur Paletten fahren auf Staplern).
+var pallet_ids: Dictionary = {}
 
 signal time_changed(paused: bool, speed: int)
 
@@ -64,6 +70,8 @@ func step(delta: float) -> void:
 	_track_states(delta)
 	belts.tick(delta, _sink)
 	_push_outputs()
+	if forklifts != null:
+		forklifts.tick(delta, self)
 	_measure()
 	if economy != null:
 		economy.pay_upkeep(upkeep_total_per_min() * delta / 60.0)
@@ -80,6 +88,8 @@ func upkeep_total_per_min() -> float:
 		total += float(upkeep_per_min.get(buildings.get_item(id).get("type", ""), 0.0))
 	if economy != null:
 		total += belts.cells.size() * economy.belt_upkeep_per_min
+	if forklifts != null:
+		total += forklifts.forklifts.size() * forklift_upkeep_per_min
 	return total
 
 
@@ -208,6 +218,16 @@ func _push_outputs() -> void:
 				if _take(o, product):
 					belts.insert(cell, product)
 				break
+
+
+## Ware, die ein Gebäude gerade abgeben kann (für Bänder und Stapler), sonst "".
+func ready_product(o: Variant) -> String:
+	return _ready_product(o)
+
+
+## Nimmt eine fertige Ware aus einem Gebäude (Gegenstück zu ready_product).
+func take_from(o: Variant, product: String) -> bool:
+	return _take(o, product)
 
 
 func _ready_product(o: Variant) -> String:

@@ -25,6 +25,9 @@ var _text: RichTextLabel
 var _building: int = -1
 var _plot: int = -1
 var _timer: float = 0.0
+var _sell_btn: Button
+## Staplerwege und Stapler (für den Lager-Teil im Fabrik-Panel). Darf null sein.
+var forklifts: ForkliftSystem
 
 
 func _ready() -> void:
@@ -42,7 +45,17 @@ func _ready() -> void:
 	_text.add_theme_font_size_override("normal_font_size", 14)
 	_text.add_theme_font_size_override("bold_font_size", 17)
 	_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel.add_child(_text)
+	var box := VBoxContainer.new()
+	_panel.add_child(box)
+	box.add_child(_text)
+	_sell_btn = Button.new()
+	_sell_btn.visible = false
+	_sell_btn.add_theme_stylebox_override("normal", UiStyle.tile(Color(0.85, 0.55, 0.25), false))
+	_sell_btn.add_theme_stylebox_override("hover", UiStyle.tile(Color(0.85, 0.55, 0.25), false, true))
+	_sell_btn.pressed.connect(func() -> void:
+		sell_stock(_plot)
+		_refresh())
+	box.add_child(_sell_btn)
 	_panel.visible = false
 
 
@@ -106,6 +119,7 @@ func _process(delta: float) -> void:
 
 
 func _refresh() -> void:
+	_sell_btn.visible = false
 	if _building >= 0:
 		if buildings.get_item(_building).is_empty():
 			close()
@@ -116,6 +130,11 @@ func _refresh() -> void:
 			close()
 			return
 		_text.text = plot_text(_plot)
+		var value: float = stock_value(_plot)
+		if value > 0.0 and economy != null:
+			_sell_btn.visible = true
+			_sell_btn.text = "Lager an Händler verkaufen (%s, %d %%)" % [economy.format(value),
+					roundi(economy.trader_ratio * 100.0)]
 
 
 ## Text für eine Maschine (BBCode): Stufe, Ist/Soll, Zeitanteile, Puffer, Rezept.
@@ -159,6 +178,16 @@ func building_text(id: int) -> String:
 		var d := o as SimDock
 		lines.append("liefert %s, %s pro Min" % [data.product_name(d.product_id), str(d.rate_per_min)])
 		lines.append("bereit %s %d/%d" % [_bar(float(d.buffer) / d.capacity), d.buffer, d.capacity])
+	elif o is SimRack:
+		var r := o as SimRack
+		lines.append("Plätze %s %d/%d" % [_bar(float(r.slots.size()) / r.capacity), r.slots.size(), r.capacity])
+		var counts: Dictionary = {}
+		for p: String in r.slots:
+			counts[p] = int(counts.get(p, 0)) + 1
+		for p: String in counts:
+			lines.append("   %d × %s" % [counts[p], data.product_name(p)])
+		if forklifts != null and forklifts.station_cells(buildings.get_item(id)["rect"]).is_empty():
+			lines.append("[color=#ff8a7a]Kein Staplerweg am Regal: Stapler kommen nicht hin[/color]")
 	if docks.can_upgrade(id) and mode.is_edit:
 		lines.append("U: aufrüsten auf Stufe %d" % (buildings.tier(id) + 1))
 	var size: Vector2i = def["size"]
@@ -185,6 +214,90 @@ func bottleneck_hint(id: int) -> String:
 
 
 ## Text für eine ganze Fabrik (Grundstück): Maschinen, Abgabe, Unterhalt, Engpässe.
+## Was die Paletten in allen Regalen des Grundstücks beim Händler bringen.
+func stock_value(plot_id: int) -> float:
+	var total: float = 0.0
+	if economy == null:
+		return total
+	for id: int in buildings.ids_on_plot(plot_id):
+		var r := sim.objects.get(id) as SimRack
+		if r != null:
+			for p: String in r.slots:
+				total += economy.trader_price(p)
+	return total
+
+
+## Verkauft alle Paletten aus den Regalen des Grundstücks an den Händler.
+func sell_stock(plot_id: int) -> int:
+	var n: int = 0
+	for id: int in buildings.ids_on_plot(plot_id):
+		var r := sim.objects.get(id) as SimRack
+		if r == null:
+			continue
+		for p: String in r.slots:
+			if economy != null:
+				economy.sell_to_trader(p)
+			n += 1
+		r.slots.clear()
+	return n
+
+
+## Lager-Teil des Fabrik-Panels (Konzept "Kapazitäts-Infopanel fürs Lagerhaus"): Regalplätze,
+## wartende Paletten, Stapler-Auslastung und welcher Wert gerade begrenzt.
+func storage_lines(plot_id: int) -> PackedStringArray:
+	var lines: PackedStringArray = []
+	var usage: Dictionary = ForkliftSystem.rack_usage(sim, plot_id)
+	var rect: Rect2i = plots.get_rect(plot_id)
+	var trucks: Array[Dictionary] = []
+	var track_cells: int = 0
+	if forklifts != null:
+		for f: Dictionary in forklifts.forklifts:
+			if rect.has_point(f["cell"]):
+				trucks.append(f)
+		for c: Vector2i in forklifts.tracks:
+			if rect.has_point(c):
+				track_cells += 1
+	if int(usage["total"]) == 0 and trucks.is_empty() and track_cells == 0:
+		return lines
+	var waiting: int = 0
+	for id: int in buildings.ids_on_plot(plot_id):
+		var o: Variant = sim.objects.get(id)
+		if o is SimRack:
+			continue
+		var p: String = sim.ready_product(o) if o != null else ""
+		if sim.pallet_ids.has(p):
+			waiting += (o as SimDock).buffer if o is SimDock else 1
+	var util: float = 0.0
+	var blocked: int = 0
+	var no_target: int = 0
+	for f: Dictionary in trucks:
+		util += float(f["util"]) / trucks.size()
+		if f["state"] == ForkliftSystem.BLOCKED:
+			blocked += 1
+		if f["state"] == ForkliftSystem.NO_TARGET:
+			no_target += 1
+	lines.append("")
+	lines.append("[b]Lager[/b]")
+	lines.append("Regalplätze: %d von %d belegt" % [usage["used"], usage["total"]])
+	lines.append("Paletten warten auf Abholung: %d" % waiting)
+	lines.append("Stapler: %d, Auslastung %s %s" % [trucks.size(), _bar(util), _pct(util)])
+	lines.append("Staplerweg: %d Zellen" % track_cells)
+	var hint: String = ""
+	if int(usage["total"]) > 0 and int(usage["used"]) >= int(usage["total"]):
+		hint = "Lager voll: mehr Regale bauen oder an den Händler verkaufen"
+	elif trucks.is_empty() and (waiting > 0 or int(usage["total"]) > 0):
+		hint = "Keine Stapler: Taste 5, dann Klick auf einen Staplerweg"
+	elif no_target > 0:
+		hint = "Stapler findet keinen Abnehmer: Regal oder Entpacker an den Weg bauen"
+	elif waiting >= 3 and util > 0.85:
+		hint = "Zu wenig Stapler: Paletten stauen sich, obwohl Platz frei ist"
+	elif blocked > 0 and trucks.size() > 1:
+		hint = "Stapler behindern sich: Weg verbreitern oder Ausweichstellen bauen"
+	if not hint.is_empty():
+		lines.append("[color=#ff8a7a]%s[/color]" % hint)
+	return lines
+
+
 func plot_text(plot_id: int) -> String:
 	var rect: Rect2i = plots.get_rect(plot_id)
 	var ids: Array[int] = buildings.ids_on_plot(plot_id)
@@ -217,6 +330,7 @@ func plot_text(plot_id: int) -> String:
 			lines.append("%s %s %s" % [_bar(r), _pct(r), docks.display_name(id)])
 			if not hint.is_empty():
 				lines.append("      [color=#ff8a7a]%s[/color]" % hint)
+	lines.append_array(storage_lines(plot_id))
 	return "\n".join(lines)
 
 

@@ -22,6 +22,8 @@ var profit_window_s: float = 60.0
 ## Gewinnanzeige: so oft neu berechnen und auf diesen Schritt runden (ruhige Anzeige).
 var profit_display_s: float = 5.0
 var profit_display_step: float = 5.0
+## Externer Händler zahlt diesen Anteil vom Verkaufspreis (Konzept: Notausgang bei vollem Lager).
+var trader_ratio: float = 0.7
 var balance: float = 0.0
 ## Summe aus Verkäufen minus Einkäufen und Unterhalt seit Spielbeginn (für "Gewinn pro Minute").
 var operating_total: float = 0.0
@@ -44,6 +46,7 @@ func setup(text: String, data: DataRegistry) -> void:
 		profit_window_s = maxf(float(d.get("profit_window_seconds", profit_window_s)), 1.0)
 		profit_display_s = maxf(float(d.get("profit_display_seconds", profit_display_s)), 0.0)
 		profit_display_step = maxf(float(d.get("profit_display_step", profit_display_step)), 1.0)
+		trader_ratio = clampf(float(d.get("trader_ratio", trader_ratio)), 0.0, 1.0)
 	else:
 		push_error("Economy: data/economy.json fehlt oder ungültig")
 	if data != null:
@@ -99,6 +102,18 @@ func pay_upkeep(amount: float) -> void:
 ## Ein Stück wurde am Ausgang angenommen.
 func sell(product_id: String) -> void:
 	var p: float = float(sell_prices.get(product_id, 0.0))
+	operating_total += p
+	set_balance(balance + p)
+
+
+## Erlös beim Händler (ohne zu buchen).
+func trader_price(product_id: String) -> float:
+	return float(sell_prices.get(product_id, 0.0)) * trader_ratio
+
+
+## Verkauf an einen externen Händler direkt aus dem Lager.
+func sell_to_trader(product_id: String) -> void:
+	var p: float = trader_price(product_id)
 	operating_total += p
 	set_balance(balance + p)
 
