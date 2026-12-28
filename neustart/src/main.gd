@@ -33,9 +33,7 @@ func _ready() -> void:
 	economy.setup(FileAccess.get_file_as_string("res://data/economy.json"), data)
 	var tools := ToolState.new()
 	tools.setup(data)
-	# Preise in der Werkzeugleiste anzeigen
-	for id: String in data.buildings:
-		tools.names[id] = "%s (%s)" % [tools.names[id], economy.format(data.buildings[id]["cost"])]
+	# Preise der festen Werkzeuge anzeigen (Gebäudepreise stehen im Baumenü)
 	tools.names[ToolState.BELT] += " (%s)" % economy.format(economy.belt_cost)
 	tools.names[ToolState.SPLITTER] += " (%s)" % economy.format(economy.splitter_cost)
 	add_child(tools)
@@ -93,6 +91,8 @@ func _ready() -> void:
 	var belt_cfg: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/belts.json"))
 	if belt_cfg is Dictionary:
 		belt_builder.splitter_model = str((belt_cfg as Dictionary).get("splitter_model", ""))
+		belt_builder.empty_pallet_model = str((belt_cfg as Dictionary).get("empty_pallet_model", ""))
+		docks.empty_pallet_model = belt_builder.empty_pallet_model
 	docks.changed.connect(belt_builder.refresh_rect)
 	add_child(belt_builder)
 
@@ -118,6 +118,16 @@ func _ready() -> void:
 	banner.tools = tools
 	add_child(banner)
 	add_child(ControlsHelp.new())
+	var menu := BuildMenu.new()
+	menu.data = data
+	menu.tools = tools
+	menu.mode = mode
+	menu.economy = economy
+	for id: String in data.buildings:
+		var cat: String = str(data.buildings[id].get("category", "Sonstiges"))
+		if not menu.category_colors.has(cat) and data.buildings[id].has("color"):
+			menu.category_colors[cat] = Color.from_string(str(data.buildings[id]["color"]), Color.GRAY)
+	add_child(menu)
 
 
 func _add_environment() -> void:

@@ -116,6 +116,9 @@ func ground_cell_at(screen_pos: Vector2, cell_size: float) -> Variant:
 
 
 func _handle_keys(delta: float) -> void:
+	# Beim Tippen (z.B. Suche im Baumenü) die Kamera nicht bewegen
+	if get_viewport().gui_get_focus_owner() is LineEdit:
+		return
 	var move := Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
 		move.y -= 1.0

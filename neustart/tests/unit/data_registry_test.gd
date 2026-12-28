@@ -65,3 +65,15 @@ func test_pallets_are_read() -> String:
 		if not r.buildings.has(id):
 			return "%s fehlt in buildings.json" % id
 	return ""
+
+
+func test_all_reference_products_are_buildable() -> String:
+	var r := DataRegistry.new()
+	r.load_default()
+	for p: String in ["elektroauto", "auto", "smartphone", "pc", "windkraftanlage", "flugzeug", "frachtschiff"]:
+		if not r.products.has(p):
+			return "Endprodukt fehlt: %s" % p
+		var miss: Array[String] = r.missing_sources(p)
+		if not miss.is_empty():
+			return "%s nicht baubar, es fehlt: %s" % [p, miss]
+	return ""

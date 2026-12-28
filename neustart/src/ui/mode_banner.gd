@@ -1,4 +1,5 @@
-## Anzeige oben in der Mitte: welcher Modus aktiv ist. Unten die Werkzeugleiste (nur im Edit-Modus).
+## Anzeige oben in der Mitte: welcher Modus aktiv ist. Unten das aktive Werkzeug und die Tasten
+## (nur im Edit-Modus). Gebäude wählt man im Baumenü.
 class_name ModeBanner
 extends CanvasLayer
 
@@ -41,9 +42,10 @@ func _refresh(is_edit: bool) -> void:
 		_label.text = "LIVE-MODUS  (Zeit läuft)"
 		_label.add_theme_color_override("font_color", Color(0.35, 0.9, 0.55))
 	_tool_label.visible = is_edit
-	var parts: PackedStringArray = []
-	for i in tools.order.size():
-		var t: String = tools.order[i]
-		var name: String = "%s %s" % [ToolState.key_label(i), tools.names[t]]
-		parts.append("[ %s ]" % name if t == tools.current else name)
-	_tool_label.text = "Werkzeug:   " + "    ".join(parts)
+	var hint: String = "1 Grundstück   2 Band   3 Verteiler"
+	if not tools.recent.is_empty():
+		var rec: PackedStringArray = []
+		for i in tools.recent.size():
+			rec.append("%d %s" % [i + 4, tools.names[tools.recent[i]]])
+		hint += "   |   zuletzt: " + "   ".join(rec)
+	_tool_label.text = "Werkzeug:  [ %s ]      %s" % [tools.names.get(tools.current, tools.current), hint]

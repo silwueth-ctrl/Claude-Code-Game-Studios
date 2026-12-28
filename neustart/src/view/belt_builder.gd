@@ -21,6 +21,7 @@ const INTO_BUILDING: float = 0.35  # so weit läuft ein Band in ein Gebäude hin
 const INTO_SPLITTER: float = 0.12
 const PALLET_SIZE: float = 0.95
 const PALLET_HEIGHT: float = 0.15
+const EMPTY_PALLET_TOP: float = 0.25  # Oberkante der leeren Modell-Palette (1 m breit)
 const LOAD_HEIGHT: float = 0.5
 
 var cell_size: float = 2.0
@@ -56,6 +57,9 @@ var _split_mat: StandardMaterial3D
 var economy: Economy
 ## 3D-Modell des Verteilers (aus data/belts.json), "" = Grey-Box.
 var splitter_model: String = ""
+## Leere Palette (aus data/belts.json): für Paletten-Waren ohne eigenes Modell, mit farbiger Ladung.
+var empty_pallet_model: String = ""
+const EMPTY_PALLET_KEY: String = "__leere_palette"
 var _model_mms: Dictionary = {}  # Ware -> MultiMeshInstance3D mit ihrem Modell (null = kein Modell)
 
 
@@ -535,6 +539,8 @@ func _draw_items() -> void:
 	var pal: Array[Vector3] = []
 	var pal_col: Array[Color] = []
 	var modeled: Dictionary = {}  # Ware -> Array[Transform3D]
+	var loads_on_model: Array[Vector3] = []  # Ladung auf einer leeren Modell-Palette
+	var loads_on_model_col: Array[Color] = []
 	for cell: Vector2i in belts.cells:
 		var belt: Dictionary = belts.cells[cell]
 		var dir := Vector2(belt["dir"] as Vector2i)
@@ -555,6 +561,14 @@ func _draw_items() -> void:
 				if not modeled.has(pid):
 					modeled[pid] = []
 				(modeled[pid] as Array).append(Transform3D(basis, base))
+			elif not str(prod.get("pallet_of", "")).is_empty() and _model_mm(EMPTY_PALLET_KEY) != null:
+				var pb := Basis(Vector3.UP, atan2(-flow.y, flow.x)).scaled(Vector3.ONE * PALLET_SIZE)
+				if not modeled.has(EMPTY_PALLET_KEY):
+					modeled[EMPTY_PALLET_KEY] = []
+				(modeled[EMPTY_PALLET_KEY] as Array).append(Transform3D(pb, base))
+				var load_of: Dictionary = data.products.get(str(prod["pallet_of"]), prod)
+				loads_on_model.append(base)
+				loads_on_model_col.append(load_of.get("color", Color.GRAY))
 			elif not str(prod.get("pallet_of", "")).is_empty():
 				pal.append(base)
 				var inner: Dictionary = data.products.get(str(prod["pallet_of"]), prod)
@@ -578,12 +592,17 @@ func _draw_items() -> void:
 	var pm: MultiMesh = _pallets.multimesh
 	var lm: MultiMesh = _loads.multimesh
 	pm.instance_count = pal.size()
-	lm.instance_count = pal.size()
+	lm.instance_count = pal.size() + loads_on_model.size()
 	for i in pal.size():
 		pm.set_instance_transform(i, Transform3D(Basis(), pal[i] + Vector3(0, PALLET_HEIGHT * 0.5, 0)))
 		pm.set_instance_color(i, Color.WHITE)
 		lm.set_instance_transform(i, Transform3D(Basis(), pal[i] + Vector3(0, PALLET_HEIGHT + LOAD_HEIGHT * 0.5, 0)))
 		lm.set_instance_color(i, pal_col[i])
+	for j in loads_on_model.size():
+		var top: float = EMPTY_PALLET_TOP * PALLET_SIZE
+		lm.set_instance_transform(pal.size() + j,
+				Transform3D(Basis(), loads_on_model[j] + Vector3(0, top + LOAD_HEIGHT * 0.5, 0)))
+		lm.set_instance_color(pal.size() + j, loads_on_model_col[j])
 
 
 ## MultiMesh mit dem 3D-Modell einer Ware (einmal geladen), oder null, wenn sie keins hat.
@@ -592,7 +611,7 @@ func _model_mm(pid: String) -> MultiMeshInstance3D:
 	if _model_mms.has(pid):
 		return _model_mms[pid]
 	var mmi: MultiMeshInstance3D = null
-	var path: String = str(data.products.get(pid, {}).get("model", ""))
+	var path: String = empty_pallet_model if pid == EMPTY_PALLET_KEY else str(data.products.get(pid, {}).get("model", ""))
 	if not path.is_empty() and ResourceLoader.exists(path):
 		var inst: Node = (load(path) as PackedScene).instantiate()
 		var meshes: Array[Node] = inst.find_children("*", "MeshInstance3D", true, false)

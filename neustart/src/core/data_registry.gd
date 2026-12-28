@@ -83,6 +83,38 @@ func pallet_targets() -> Dictionary:
 	return out
 
 
+## Waren, die sich mit den Gebäuden aus den Daten nicht herstellen lassen, obwohl man sie für
+## product_id braucht (leer = die ganze Kette ist baubar). Rohstoffe kommen aus Spawnern
+## (Palette entpacken), alles andere aus einer Maschine mit passendem Rezept.
+func missing_sources(product_id: String) -> Array[String]:
+	var made_by: Dictionary = {}  # Ware -> Rezept-Eingänge
+	for id: String in buildings:
+		var b: Dictionary = buildings[id]
+		if b.has("recipe"):
+			for out: String in b["recipe"]["out"]:
+				if not made_by.has(out):
+					made_by[out] = (b["recipe"]["in"] as Dictionary).keys()
+		elif b.has("product"):
+			var pal: String = str(b["product"])
+			made_by[pal] = []
+			if is_pallet(pal):
+				made_by[str(products[pal]["pallet_of"])] = [pal]
+	var missing: Array[String] = []
+	var seen: Dictionary = {}
+	var todo: Array[String] = [product_id]
+	while not todo.is_empty():
+		var p: String = todo.pop_back()
+		if seen.has(p):
+			continue
+		seen[p] = true
+		if not made_by.has(p):
+			missing.append(p)
+			continue
+		for i: Variant in made_by[p]:
+			todo.append(str(i))
+	return missing
+
+
 ## Anzeigename eines Produkts (oder die id, wenn unbekannt).
 func product_name(id: String) -> String:
 	return str(products.get(id, {}).get("name", id))

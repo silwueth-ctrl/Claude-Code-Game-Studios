@@ -31,6 +31,8 @@ var _visuals: Dictionary = {}  # Gebäude-id -> Node3D
 var _labels: Dictionary = {}  # Gebäude-id -> Label3D
 var _anims: Dictionary = {}  # Gebäude-id -> AnimationPlayer des Modells (z.B. Entpacker-Wiege)
 var _slots: Dictionary = {}  # Gebäude-id -> {"holder", "base", "enter", "size", "empty", "shown"}
+## Leere Palette (aus data/belts.json) für Paletten-Waren ohne eigenes Modell.
+var empty_pallet_model: String = ""
 var _scenes: Dictionary = {}  # Pfad -> PackedScene (Zwischenspeicher für Paletten-Modelle)
 var _hover_cell: Vector2i
 var _has_hover: bool = false
@@ -344,18 +346,31 @@ func _update_slots() -> void:
 		if want != sl["shown"]:
 			for c: Node in holder.get_children():
 				c.queue_free()
-			if not want.is_empty() and ResourceLoader.exists(want):
-				if not _scenes.has(want):
-					_scenes[want] = load(want)
-				var inst: Node3D = (_scenes[want] as PackedScene).instantiate()
+			var path: String = empty_pallet_model if want.begins_with("leer|") else want
+			if not want.is_empty() and ResourceLoader.exists(path):
+				if not _scenes.has(path):
+					_scenes[path] = load(path)
+				var inst: Node3D = (_scenes[path] as PackedScene).instantiate()
 				inst.scale = Vector3.ONE * float(sl["size"])
 				holder.add_child(inst)
+				if want.begins_with("leer|"):
+					var box := MeshInstance3D.new()
+					var bm := BoxMesh.new()
+					bm.size = Vector3(0.85, 0.5, 0.85)
+					box.mesh = bm
+					box.material_override = _product_mat(want.substr(5))
+					box.position = Vector3(0, 0.5, 0)
+					inst.add_child(box)
 			sl["shown"] = want
 		holder.position = (sl["base"] as Vector3) + (sl["enter"] as Vector3) * (1.0 - enter)
 
 
+## Modell einer Ware. Paletten ohne eigenes Modell: "leer|<Ware>" = leere Palette mit farbiger Ladung.
 func _model_of(product_id: String) -> String:
-	return str(data.products.get(product_id, {}).get("model", ""))
+	var m: String = str(data.products.get(product_id, {}).get("model", ""))
+	if m.is_empty() and data.is_pallet(product_id) and not empty_pallet_model.is_empty():
+		return "leer|" + str(data.products[product_id]["pallet_of"])
+	return m
 
 
 func _vec3(v: Variant) -> Vector3:
