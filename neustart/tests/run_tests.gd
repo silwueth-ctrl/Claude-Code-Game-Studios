@@ -20,7 +20,8 @@ func _init() -> void:
 			preload("res://tests/unit/save_game_test.gd"),
 			preload("res://tests/unit/economy_test.gd"),
 			preload("res://tests/unit/packer_test.gd"),
-			preload("res://tests/unit/debug_commands_test.gd")]:
+			preload("res://tests/unit/debug_commands_test.gd"),
+			preload("res://tests/unit/sim_link_test.gd")]:
 		var suite: Object = script.new()
 		for m: Dictionary in suite.get_method_list():
 			var name: String = m["name"]

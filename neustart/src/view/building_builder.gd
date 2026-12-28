@@ -41,6 +41,9 @@ var debug_stats: bool = false
 ## Debug (/showbottlenecks): rote Ringe um Maschinen, die warten oder blockiert sind.
 var show_bottlenecks: bool = false
 var _marks: Dictionary = {}  # Gebäude-id -> MeshInstance3D (roter Ring)
+## Gekoppelte Docks: Gebäude-id -> id des Gegenstücks (in beide Richtungen eingetragen).
+var links: Dictionary = {}
+var _link_lines: Dictionary = {}  # Versand-id -> Node3D (Linie zum Empfang)
 var _mark_mat: StandardMaterial3D  # Pfad -> PackedScene (Zwischenspeicher für Paletten-Modelle)
 var _hover_cell: Vector2i
 var _has_hover: bool = false
@@ -176,6 +179,8 @@ func add_building(type_id: String, rect: Rect2i, plot_id: int, dir: Vector2i) ->
 		"palletizer":
 			sim.objects[id] = SimPalletizer.new(data.pallet_targets(), float(def.get("seconds", 2.0)),
 					int(def.get("buffer", 2)))
+		"link_out", "link_in":
+			sim.objects[id] = SimLink.new(def["kind"] == "link_out", int(def.get("buffer", 20)))
 	var v: Node3D = _make_visual(def, p["rect"], p["dir"], null)
 	add_child(v)
 	_visuals[id] = v
@@ -188,6 +193,8 @@ func add_building(type_id: String, rect: Rect2i, plot_id: int, dir: Vector2i) ->
 				ap.pause()
 				_anims[id] = ap
 	_setup_slot(id, def, v)
+	if sim.objects.get(id) is SimLink:
+		_autolink(id)
 	var label := Label3D.new()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.fixed_size = true  # gleich gross, egal wie weit weg
@@ -272,6 +279,7 @@ func _remove(id: int) -> void:
 	sim.forget(id)
 	_anims.erase(id)
 	_slots.erase(id)
+	var orphan: int = _unlink(id)
 	if _marks.has(id):
 		(_marks[id] as Node).queue_free()
 		_marks.erase(id)
@@ -279,6 +287,8 @@ func _remove(id: int) -> void:
 		if dict.has(id):
 			(dict[id] as Node).queue_free()
 			dict.erase(id)
+	if orphan >= 0:
+		_autolink(orphan)
 
 
 func _clear_ghost() -> void:
@@ -315,6 +325,17 @@ func _update_labels() -> void:
 				l.text = "Spawner: %s\n%d / %d bereit" % [data.product_name(d.product_id), d.buffer, d.capacity]
 			else:
 				l.text = "Abgabe\n%d abgegeben\n%.1f pro Min" % [d.delivered, sim.rate_per_min(id)]
+		elif o is SimLink:
+			var lk := o as SimLink
+			var partner_txt: String = "nicht verbunden (Gegenstück auf anderem Grundstück bauen)"
+			if links.has(id):
+				partner_txt = "verbunden mit Grundstück %d" % int(buildings.get_item(links[id])["plot"])
+			if lk.is_sender:
+				l.text = "Versand-Dock\n%s\n%d weitergegeben, %.1f pro Min" % [partner_txt, lk.sent, sim.rate_per_min(id)]
+			else:
+				l.text = "Empfangs-Dock\n%s\n%d / %d bereit" % [partner_txt, lk.queue.size(), lk.capacity]
+			if not links.has(id):
+				l.modulate = Color(1.0, 0.75, 0.4)
 		elif o is SimUnpacker:
 			var u := o as SimUnpacker
 			var what: String = data.product_name(u.out_product) if not u.out_product.is_empty() else "Ware"
@@ -450,6 +471,79 @@ func _vec3(v: Variant) -> Vector3:
 	if v is Array and (v as Array).size() == 3:
 		return Vector3(float(v[0]), float(v[1]), float(v[2]))
 	return Vector3.ZERO
+
+
+## Koppelt ein Versand- oder Empfangs-Dock mit dem nächsten freien Gegenstück auf einem
+## anderen Grundstück (höchstens link_max_cells Zellen entfernt).
+func _autolink(id: int) -> void:
+	var me := sim.objects.get(id) as SimLink
+	if me == null or links.has(id):
+		return
+	var it: Dictionary = buildings.get_item(id)
+	var max_d: float = float(data.buildings[it["type"]].get("link_max_cells", 40))
+	var best: int = -1
+	var best_d: float = INF
+	for other: int in buildings.ids():
+		var o := sim.objects.get(other) as SimLink
+		if o == null or o.is_sender == me.is_sender or links.has(other):
+			continue
+		var oi: Dictionary = buildings.get_item(other)
+		if oi["plot"] == it["plot"]:
+			continue
+		var d: float = Vector2((oi["rect"] as Rect2i).get_center() - (it["rect"] as Rect2i).get_center()).length()
+		if d <= max_d and d < best_d:
+			best = other
+			best_d = d
+	if best < 0:
+		return
+	var other_link := sim.objects[best] as SimLink
+	me.partner = other_link
+	other_link.partner = me
+	links[id] = best
+	links[best] = id
+	var sender: int = id if me.is_sender else best
+	var receiver: int = best if me.is_sender else id
+	_link_lines[sender] = _make_link_line(buildings.get_item(sender)["rect"], buildings.get_item(receiver)["rect"])
+	add_child(_link_lines[sender])
+
+
+## Löst eine Kopplung. Gibt die id des Gegenstücks zurück (oder -1).
+func _unlink(id: int) -> int:
+	if not links.has(id):
+		return -1
+	var other: int = links[id]
+	links.erase(id)
+	links.erase(other)
+	for k: int in [id, other]:
+		var o := sim.objects.get(k) as SimLink
+		if o != null:
+			o.partner = null
+		if _link_lines.has(k):
+			(_link_lines[k] as Node).queue_free()
+			_link_lines.erase(k)
+	return other
+
+
+## Gestrichelte Linie zwischen zwei gekoppelten Docks, knapp über dem Boden.
+func _make_link_line(a: Rect2i, b: Rect2i) -> Node3D:
+	var root := Node3D.new()
+	var pa: Vector3 = _rect_center(a, 0.15)
+	var pb: Vector3 = _rect_center(b, 0.15)
+	var d: Vector3 = pb - pa
+	var n: int = maxi(int(d.length() / 1.2), 1)
+	var mat := _solid(Color(0.35, 0.75, 0.85))
+	for i in n:
+		if i % 2 == 1:
+			continue
+		var seg := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.25, 0.08, d.length() / n)
+		seg.mesh = bm
+		seg.material_override = mat
+		seg.position = pa + d * ((i + 0.5) / n)
+		seg.rotation.y = atan2(d.x, d.z)
+		root.add_child(seg)
+	return root
 
 
 ## Setzt eine Test-Quelle (/spawnbox) auf die Zelle: liefert product mit rate pro Minute.

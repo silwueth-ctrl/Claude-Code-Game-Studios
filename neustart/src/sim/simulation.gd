@@ -163,6 +163,8 @@ func _amount(o: Variant) -> float:
 		return float((o as SimDock).delivered)
 	if o is SimUnpacker:
 		return float((o as SimUnpacker).items_done)
+	if o is SimLink and (o as SimLink).is_sender:
+		return float((o as SimLink).sent)
 	if o is SimPalletizer:
 		var pz := o as SimPalletizer
 		return float(pz.pallets_done) + pz.progress_ratio()
@@ -180,6 +182,8 @@ func _sink(target: Vector2i, move_dir: Vector2i, product: String) -> bool:
 	var o: Variant = objects[id]
 	if o is SimMachine or o is SimUnpacker or o is SimPalletizer:
 		return move_dir == dir and o.accept(product)
+	if o is SimLink and (o as SimLink).is_sender:
+		return move_dir == -dir and (o as SimLink).accept(product)
 	if o is SimDock and not (o as SimDock).is_input:
 		if move_dir == -dir and (o as SimDock).accept_one():
 			if economy != null:
@@ -214,7 +218,7 @@ func _ready_product(o: Variant) -> String:
 		for p: String in (o as SimMachine).out_buffer:
 			if (o as SimMachine).out_buffer[p] > 0:
 				return p
-	if o is SimUnpacker or o is SimPalletizer:
+	if o is SimUnpacker or o is SimPalletizer or o is SimLink:
 		return o.ready_product()
 	return ""
 

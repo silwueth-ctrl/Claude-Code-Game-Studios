@@ -225,6 +225,14 @@ def main():
     buildings.append({"id": "spawnbox", "name": "Test-Quelle", "kind": "dock_in", "category": "Debug",
                       "debug": True, "size": [1, 1], "product": "eisenerz", "rate_per_min": 60, "buffer": 10,
                       "cost": 0, "upkeep_per_min": 0, "color": "#c95ad0"})
+    buildings.append({"id": "versand", "name": "Versand-Dock", "kind": "link_out", "category": "Logistik",
+                      "size": [2, 2], "edge": True, "buffer": 20, "cost": 400, "upkeep_per_min": 5,
+                      "link_max_cells": 40, "model": "res://assets/models/abgabe.glb", "model_front": "-x",
+                      "model_fill": 0.9})
+    buildings.append({"id": "empfang", "name": "Empfangs-Dock", "kind": "link_in", "category": "Logistik",
+                      "size": [2, 2], "edge": True, "buffer": 20, "cost": 400, "upkeep_per_min": 5,
+                      "link_max_cells": 40, "model": "res://assets/models/spawner.glb", "model_front": "+x",
+                      "model_fill": 0.9})
     spawn_tpl = old_b["dock_in"]
     for name, cat, liquid, buy in RAW:
         pid = slug(name)
@@ -254,7 +262,9 @@ def main():
     if "category =" not in pinfo:
         pinfo += " category = Gruppe im Baumenü/Übersicht, stage = Verarbeitungsstufe (0 = Rohstoff, 5 = Endprodukt), liquid = Flüssigkeit (später über Rohrleitungen). Erzeugt mit tools/data/rezepte.py."
     if "category =" not in binfo:
-        binfo += " category = Gruppe im Baumenü, stage = Verarbeitungsstufe. Erzeugt mit tools/data/rezepte.py aus der Rezeptliste im Konzept."
+        binfo += " link_out/link_in = Versand-/Empfangs-Dock: koppelt zwei Fabriken direkt (nächstes freies Gegenstück auf einem anderen Grundstück bis link_max_cells Zellen). category = Gruppe im Baumenü, stage = Verarbeitungsstufe. Erzeugt mit tools/data/rezepte.py aus der Rezeptliste im Konzept."
+    if "link_out/" not in binfo:
+        binfo += " link_out/link_in = Versand-/Empfangs-Dock: koppelt zwei Fabriken direkt (nächstes freies Gegenstück auf einem anderen Grundstück bis link_max_cells Zellen)."
     write(os.path.join(DATA, "products.json"), "products", pinfo, products)
     write(os.path.join(DATA, "buildings.json"), "buildings", binfo, buildings)
     print("Produkte:", len(products), "Gebäude:", len(buildings))

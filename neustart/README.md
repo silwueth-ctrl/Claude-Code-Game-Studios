@@ -63,5 +63,8 @@ Die Datei sorgt dafür, dass das alte Projekt im Repo-Wurzelordner diesen Ordner
 23. Infopanel rechts: im Live-Modus Linksklick auf ein Gebäude (Ist/Soll, Auslastung, Zeitanteile
     arbeitet/wartet/Ausgang voll, Puffer, Engpass-Hinweis) oder auf freien Boden (ganze Fabrik,
     Maschinen nach Auslastung mit Ursache). Im Edit-Modus Taste I.
+24. Fabriken koppeln (Logistik): Versand-Dock und Empfangs-Dock. Ein Versand-Dock koppelt sich
+    selbst mit dem nächsten freien Empfangs-Dock auf einem anderen Grundstück (bis 40 Zellen),
+    gestrichelte Linie zeigt die Kopplung. Ware geht ohne Fahrzeug direkt hinüber.
 
 Nachweise (Screenshots): `production/qa/evidence/`
