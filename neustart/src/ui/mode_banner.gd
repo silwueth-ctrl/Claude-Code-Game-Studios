@@ -42,10 +42,15 @@ func _refresh(is_edit: bool) -> void:
 		_label.text = "LIVE-MODUS  (Zeit läuft)"
 		_label.add_theme_color_override("font_color", Color(0.35, 0.9, 0.55))
 	_tool_label.visible = is_edit
-	var hint: String = "1 Grundstück   2 Band   3 Verteiler"
+	var short: Dictionary = {ToolState.PLOT: "Grundstück", ToolState.BELT: "Band", ToolState.SPLITTER: "Verteiler",
+			ToolState.TRACK: "Staplerweg", ToolState.FORKLIFT: "Stapler", ToolState.PIPE: "Rohr"}
+	var fixed: PackedStringArray = []
+	for i in ToolState.FIXED.size():
+		fixed.append("%d %s" % [i + 1, short.get(ToolState.FIXED[i], ToolState.FIXED[i])])
+	var hint: String = "   ".join(fixed) + "   P Blaupausen"
 	if not tools.recent.is_empty():
 		var rec: PackedStringArray = []
 		for i in tools.recent.size():
-			rec.append("%d %s" % [i + 4, tools.names[tools.recent[i]]])
+			rec.append("%s %s" % [OS.get_keycode_string(ToolState.RECENT_KEYS[i]), tools.names[tools.recent[i]]])
 		hint += "   |   zuletzt: " + "   ".join(rec)
 	_tool_label.text = "Werkzeug:  [ %s ]      %s" % [tools.names.get(tools.current, tools.current), hint]

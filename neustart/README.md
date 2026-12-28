@@ -79,5 +79,9 @@ Die Datei sorgt dafür, dass das alte Projekt im Repo-Wurzelordner diesen Ordner
     geht nicht (Vorschau rot). Neu: Flüssig-Entpacker (Palette rein, Flüssigkeit ins Rohr) und
     Flüssig-Palettierer (Rohr rein, Palette raus), beide als Tripo-Modell. Maschinen und die Abgabe
     nehmen Flüssigkeit an jeder Seite aus dem Rohr. Werte in `data/pipes.json`.
+28. Blaupausen: im Edit-Modus Maus über ein Grundstück, Taste B, Namen eingeben, Enter. Taste P
+    zeigt alle Blaupausen mit Grösse und Preis. "Platzieren" zeigt eine Vorschau an der Maus
+    (grün passt, rot nicht), Linksklick baut eine unabhängige Kopie mit Gebäuden, Stufen, Bändern,
+    Staplerwegen, Staplern und Rohren. Gespeichert in user://blaupausen.json.
 
 Nachweise (Screenshots): `production/qa/evidence/`

@@ -30,6 +30,8 @@ Lager: Palettenregale (Baumenü "Lager") brauchen Staplerwege daneben.
 Flüssigkeiten (Öl, Gas, Wasser, Milch ...) nur durch Rohre: Rohrleitung ziehen wie ein Band.
    Flüssig-Entpacker speist Paletten ins Rohr, Maschinen am Rohr nehmen und geben
    Flüssigkeit, Flüssig-Palettierer füllt Paletten. Ein Rohrnetz führt nur eine Flüssigkeit.
+Blaupausen: B über einem Grundstück speichert die Fabrik, P zeigt alle Blaupausen.
+   Platzieren: Linksklick baut eine unabhängige Kopie, Rechtsklick oder Esc bricht ab.
 U über einer Maschine: eine Stufe aufrüsten (I, II, III = schneller)
 Rechtsklick oder Entf: abreissen (Gebäude zuerst, dann Grundstück)
 

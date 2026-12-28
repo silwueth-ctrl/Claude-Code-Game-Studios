@@ -170,6 +170,20 @@ func _ready() -> void:
 		tracks.remove_in_rect(builder.grid.get_rect(plot_id))
 		pipe_builder.remove_in_rect(builder.grid.get_rect(plot_id))
 
+	var blueprints := BlueprintTool.new()
+	blueprints.cell_size = CELL_SIZE_M
+	blueprints.plot_builder = builder
+	blueprints.docks = docks
+	blueprints.belt_builder = belt_builder
+	blueprints.track_builder = tracks
+	blueprints.pipe_builder = pipe_builder
+	blueprints.camera_rig = rig
+	blueprints.mode = mode
+	blueprints.tools = tools
+	blueprints.economy = economy
+	blueprints.data = data
+	add_child(blueprints)
+
 	var saver := SaveManager.new()
 	saver.load_config(FileAccess.get_file_as_string("res://data/save.json"))
 	saver.plot_builder = builder

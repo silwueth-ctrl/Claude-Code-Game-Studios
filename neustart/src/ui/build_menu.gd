@@ -41,7 +41,8 @@ func _ready() -> void:
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root.add_child(right)
-	var fixed := HBoxContainer.new()
+	var fixed := GridContainer.new()
+	fixed.columns = 3  # 6 feste Werkzeuge in zwei Reihen, damit die Namen lesbar bleiben
 	for i in ToolState.FIXED.size():
 		var t: String = ToolState.FIXED[i]
 		var b := _tile_button(t, "%d  %s" % [i + 1, tools.names[t]], "", Color(0.45, 0.6, 0.75))
