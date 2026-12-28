@@ -93,6 +93,7 @@ func _ready() -> void:
 	var belt_cfg: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/belts.json"))
 	if belt_cfg is Dictionary:
 		belt_builder.splitter_model = str((belt_cfg as Dictionary).get("splitter_model", ""))
+	docks.changed.connect(belt_builder.refresh_rect)
 	add_child(belt_builder)
 
 	builder.on_plot_removed = func(plot_id: int) -> void:

@@ -43,5 +43,8 @@ Die Datei sorgt dafür, dass das alte Projekt im Repo-Wurzelordner diesen Ordner
     (Entpacker kippen, Palettierer schieben, Hochofen beschicken, Stahlwerk kippen), Waren mit
     `tools/blender/normalize.py`. Ware auf Bändern als Modell (`model` in products.json),
     Verteiler-Modell über `splitter_model` in belts.json.
+18. Bänder schön verbunden: jede Zellseite ist offen oder hat eine Wange. Seitliche Einmündungen
+    (T-Stück) und Verteiler-Ausgänge öffnen die Wange, Bänder laufen ein Stück in Gebäude und
+    Verteiler hinein, offene Enden bekommen eine Umlenkrolle.
 
 Nachweise (Screenshots): `production/qa/evidence/`

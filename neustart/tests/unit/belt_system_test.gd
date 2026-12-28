@@ -172,3 +172,17 @@ func test_splitter_decides_in_the_middle() -> String:
 	if not it.has("o"):
 		return "nach der Mitte sollte der Ausgang feststehen"
 	return "" if it["o"] == Vector2i(0, -1) else "sollte zum freien Band links abbiegen, war %s" % it["o"]
+
+
+func test_feeders_lists_side_belts_and_splitter_outputs() -> String:
+	var b := _system()
+	_line(b, 3)  # (0,0) -> (2,0) nach Osten
+	b.set_belt(Vector2i(1, 1), Vector2i(0, -1))  # mündet von unten in (1,0)
+	var f: Array[Vector2i] = b.feeders(Vector2i(1, 0))
+	if f.size() != 2 or not f.has(Vector2i(1, 0)) or not f.has(Vector2i(0, -1)):
+		return "Zubringer von hinten und von der Seite erwartet: %s" % [f]
+	b.set_splitter(Vector2i(5, 0), Vector2i(1, 0))
+	b.set_belt(Vector2i(5, 1), Vector2i(0, 1))  # Seitenausgang nach unten
+	if b.feeders(Vector2i(5, 1)) != [Vector2i(0, 1)]:
+		return "Verteiler-Seitenausgang nicht als Zubringer erkannt"
+	return "" if b.feeders(Vector2i(0, 0)).is_empty() else "Bandanfang hat keinen Zubringer"

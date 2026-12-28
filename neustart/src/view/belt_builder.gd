@@ -17,6 +17,8 @@ const FRAME_WIDTH: float = 1.6
 const RAIL_SIZE: Vector2 = Vector2(0.2, 0.3)  # Breite, Höhe der Seitenwange
 const SURFACE_THICK: float = 0.12
 const LEG_SIZE: float = 0.14
+const INTO_BUILDING: float = 0.35  # so weit läuft ein Band in ein Gebäude hinein (m)
+const INTO_SPLITTER: float = 0.12
 const PALLET_SIZE: float = 0.95
 const PALLET_HEIGHT: float = 0.15
 const LOAD_HEIGHT: float = 0.5
@@ -242,6 +244,15 @@ func _refresh_around(cells: Array[Vector2i]) -> void:
 		add_child(_visuals[c])
 
 
+## Baut die Bänder rund um ein Gebäude neu (es wurde gebaut oder abgerissen).
+func refresh_rect(rect: Rect2i) -> void:
+	var cells: Array[Vector2i] = []
+	for x in range(rect.position.x - 1, rect.end.x + 1):
+		for y in range(rect.position.y - 1, rect.end.y + 1):
+			cells.append(Vector2i(x, y))
+	_refresh_around(cells)
+
+
 func _cancel() -> void:
 	_dragging = false
 	_clear_ghosts()
@@ -281,9 +292,12 @@ func _update_ghost() -> void:
 		_ghosts.append(g)
 
 
-## Bandstück einer Zelle im Mass-Raster: dunkles Band (Oberkante 0.7 m) zwischen zwei blauen
-## Seitenwangen, darunter zwei Stützbeine. Kommt die Ware von der Seite (in_dir != dir),
-## wird es eine 90°-Kurve: Band als L, aussen durchgehende Wangen, innen nur kurze Stücke.
+## Bandstück einer Zelle im Mass-Raster: dunkles Band (Oberkante 0.7 m) zwischen blauen
+## Seitenwangen, darunter Stützbeine. Jede Zellseite ist offen (Ware läuft hier rein oder raus)
+## oder zu (Wange). Offen sind: vorne, die Einlaufseite und jede Seite, von der ein anderes Band
+## oder ein Verteiler zuliefert. So werden Geraden, Kurven und seitliche Einmündungen sauber
+## verbunden. Grenzt eine offene Seite an ein Gebäude oder einen Verteiler, läuft das Band ein
+## Stück hinein; an einem offenen Ende ohne Anschluss sitzt eine Umlenkrolle.
 func _make_belt(cell: Vector2i, dir: Vector2i, ghost_mat: StandardMaterial3D,
 		in_dir: Vector2i = Vector2i.ZERO) -> Node3D:
 	if in_dir == Vector2i.ZERO:
@@ -293,30 +307,20 @@ func _make_belt(cell: Vector2i, dir: Vector2i, ghost_mat: StandardMaterial3D,
 	var leg: StandardMaterial3D = ghost_mat if ghost_mat else _leg_mat
 	var root := Node3D.new()
 	root.position = _cell_center(cell, 0.0)
-	var h: float = cell_size * 0.5  # halbe Zelle = Abstand Mitte bis Rand
-	var r: float = (FRAME_WIDTH - RAIL_SIZE.x) * 0.5  # Abstand Mitte bis Wangenmitte
-	var out3 := Vector3(dir.x, 0, dir.y)
-	var in3 := Vector3(in_dir.x, 0, in_dir.y)
+	var open: Array[Vector2i] = [dir, -in_dir]
+	if ghost_mat == null:
+		for f: Vector2i in belts.feeders(cell):
+			if not open.has(-f):
+				open.append(-f)
+	for e: Vector2i in open:
+		_belt_arm(root, cell, e, open, e == dir, surf, rail, ghost_mat == null)
+	for e: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if not open.has(e):
+			_belt_wall(root, e, open, rail)
+	# Mittelfeld, damit sich die Arme ohne Lücke treffen
 	var surf_y: float = BELT_HEIGHT - SURFACE_THICK * 0.5
-	var rail_y: float = BELT_HEIGHT - 0.12 + RAIL_SIZE.y * 0.5
-	if in_dir == dir:
-		var side := Vector3(dir.y, 0, -dir.x)
-		_segment(root, -out3 * h, out3 * h, BELT_WIDTH, SURFACE_THICK, surf_y, surf)
-		for sgn: float in [-1.0, 1.0]:
-			_segment(root, side * r * sgn - out3 * h, side * r * sgn + out3 * h, RAIL_SIZE.x, RAIL_SIZE.y, rail_y, rail)
-		_legs(root, side, leg)
-	else:
-		var w2: float = BELT_WIDTH * 0.5
-		# Band als L: Einlauf vom Rand bis über die Mitte, Auslauf von vor der Mitte bis zum Rand
-		_segment(root, -in3 * h, in3 * w2, BELT_WIDTH, SURFACE_THICK, surf_y, surf)
-		_segment(root, -out3 * w2, out3 * h, BELT_WIDTH, SURFACE_THICK, surf_y, surf)
-		# Aussen: Wange entlang des Einlaufs (Seite weg vom Auslauf) und quer an der Stirnseite
-		_segment(root, -out3 * r - in3 * h, -out3 * r + in3 * r, RAIL_SIZE.x, RAIL_SIZE.y, rail_y, rail)
-		_segment(root, in3 * r - out3 * r, in3 * r + out3 * h, RAIL_SIZE.x, RAIL_SIZE.y, rail_y, rail)
-		# Innen: kurze Wangen bis zur Innenecke
-		_segment(root, out3 * r - in3 * h, out3 * r - in3 * r, RAIL_SIZE.x, RAIL_SIZE.y, rail_y, rail)
-		_segment(root, -in3 * r + out3 * r, -in3 * r + out3 * h, RAIL_SIZE.x, RAIL_SIZE.y, rail_y, rail)
-		_legs(root, Vector3(dir.y, 0, -dir.x), leg)
+	_add_box_to(root, Vector3(BELT_WIDTH, SURFACE_THICK, BELT_WIDTH), Vector3(0, surf_y, 0), surf)
+	_legs(root, Vector3(dir.y, 0, -dir.x), leg)
 	var chevron := MeshInstance3D.new()
 	var cone := CylinderMesh.new()
 	cone.top_radius = 0.0
@@ -331,10 +335,62 @@ func _make_belt(cell: Vector2i, dir: Vector2i, ghost_mat: StandardMaterial3D,
 	var holder := Node3D.new()
 	holder.rotation.y = atan2(float(dir.x), float(dir.y))
 	if in_dir != dir:
-		holder.position = out3 * cell_size * 0.25
+		holder.position = Vector3(dir.x, 0, dir.y) * cell_size * 0.25
 	holder.add_child(chevron)
 	root.add_child(holder)
 	return root
+
+
+## Bandarm von der Mitte zur offenen Seite e. Neben dem Arm, wo die Nachbarseite auch offen ist,
+## sitzt ein kurzes Wangenstück bis zur Innenecke. Ragt in Gebäude und Verteiler hinein.
+func _belt_arm(root: Node3D, cell: Vector2i, e: Vector2i, open: Array[Vector2i], is_out: bool,
+		surf: StandardMaterial3D, rail: StandardMaterial3D, real: bool) -> void:
+	var h: float = cell_size * 0.5
+	var r: float = (FRAME_WIDTH - RAIL_SIZE.x) * 0.5
+	var w2: float = BELT_WIDTH * 0.5
+	var e3 := Vector3(e.x, 0, e.y)
+	var surf_y: float = BELT_HEIGHT - SURFACE_THICK * 0.5
+	var rail_y: float = BELT_HEIGHT - 0.12 + RAIL_SIZE.y * 0.5
+	var reach: float = h
+	var n: Vector2i = cell + e
+	var next_to_belt: bool = belts.has_belt(n)
+	if real and buildings != null and buildings.building_at(n) >= 0:
+		reach = h + INTO_BUILDING
+	elif real and belts.is_splitter(n):
+		reach = h + INTO_SPLITTER
+	_segment(root, e3 * w2, e3 * reach, BELT_WIDTH, SURFACE_THICK, surf_y, surf)
+	for p: Vector2i in [Vector2i(e.y, -e.x), Vector2i(-e.y, e.x)]:
+		var p3 := Vector3(p.x, 0, p.y)
+		if open.has(p):
+			_segment(root, p3 * r + e3 * r, p3 * r + e3 * reach, RAIL_SIZE.x, RAIL_SIZE.y, rail_y, rail)
+		elif reach > h:
+			_segment(root, p3 * r + e3 * h, p3 * r + e3 * reach, RAIL_SIZE.x, RAIL_SIZE.y, rail_y, rail)
+	if real and reach == h and not next_to_belt:
+		# offenes Ende: Umlenkrolle quer zum Band
+		var roller := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = SURFACE_THICK * 0.75
+		cyl.bottom_radius = SURFACE_THICK * 0.75
+		cyl.height = BELT_WIDTH
+		roller.mesh = cyl
+		roller.material_override = surf
+		roller.position = e3 * (h - SURFACE_THICK * 0.75) + Vector3(0, surf_y, 0)
+		roller.rotation = Vector3(0, 0, PI / 2.0) if e.x == 0 else Vector3(PI / 2.0, 0, 0)
+		root.add_child(roller)
+
+
+## Wange an einer geschlossenen Seite e: reicht bis an den Zellrand, wo die Nachbarseite offen ist,
+## sonst bis zur Ecke.
+func _belt_wall(root: Node3D, e: Vector2i, open: Array[Vector2i], rail: StandardMaterial3D) -> void:
+	var h: float = cell_size * 0.5
+	var r: float = (FRAME_WIDTH - RAIL_SIZE.x) * 0.5
+	var e3 := Vector3(e.x, 0, e.y)
+	var rail_y: float = BELT_HEIGHT - 0.12 + RAIL_SIZE.y * 0.5
+	var p := Vector2i(e.y, -e.x)
+	var p3 := Vector3(p.x, 0, p.y)
+	var a: float = h if open.has(p) else r + RAIL_SIZE.x * 0.5
+	var b: float = h if open.has(-p) else r + RAIL_SIZE.x * 0.5
+	_segment(root, e3 * r + p3 * a, e3 * r - p3 * b, RAIL_SIZE.x, RAIL_SIZE.y, rail_y, rail)
 
 
 ## Kasten zwischen zwei Punkten am Boden (a, b), Breite quer dazu, Höhe, Mittelpunkt auf Höhe y.

@@ -8,6 +8,9 @@ extends Node3D
 
 const CLICK_TOLERANCE_PX: float = 5.0
 
+## Ein Gebäude wurde gebaut oder abgerissen (für Bänder, die daran anschliessen).
+signal changed(rect: Rect2i)
+
 var cell_size: float = 2.0
 var data: DataRegistry
 var plots: PlotGrid
@@ -145,6 +148,7 @@ func add_building(type_id: String, rect: Rect2i, plot_id: int, dir: Vector2i) ->
 	var def: Dictionary = data.buildings[type_id]
 	var p: Dictionary = {"rect": rect, "dir": dir}
 	var id: int = buildings.add(type_id, rect, plot_id, dir)
+	changed.emit.call_deferred(rect)
 	match def["kind"]:
 		"dock_in", "dock_out":
 			sim.objects[id] = SimDock.new(def["kind"] == "dock_in", str(def.get("product", "")),
@@ -195,6 +199,9 @@ func _remove_hovered() -> bool:
 
 func _remove(id: int) -> void:
 	var type_id: String = str(buildings.get_item(id).get("type", ""))
+	var old_rect: Variant = buildings.get_item(id).get("rect")
+	if old_rect is Rect2i:
+		changed.emit.call_deferred(old_rect)
 	if economy != null and data.buildings.has(type_id):
 		economy.refund_build(float(data.buildings[type_id].get("cost", 0.0)))
 	buildings.remove(id)

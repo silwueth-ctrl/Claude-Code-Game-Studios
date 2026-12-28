@@ -75,6 +75,22 @@ func incoming_dir(cell: Vector2i) -> Vector2i:
 	return own
 
 
+## Alle Richtungen, aus denen Ware in diese Zelle laufen kann: Bänder, die hierher zeigen,
+## und Verteiler, die einen Ausgang hierher haben. Nie von vorne (gegen die eigene Richtung).
+func feeders(cell: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if not cells.has(cell):
+		return out
+	var own: Vector2i = cells[cell]["dir"]
+	for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var n: Vector2i = cell - d
+		if d == -own or not cells.has(n):
+			continue
+		if cells[n]["dir"] == d or (is_splitter(n) and splitter_outputs(n).has(d)):
+			out.append(d)
+	return out
+
+
 ## Setzt oder ersetzt ein Band. Ware darauf bleibt erhalten.
 func set_belt(cell: Vector2i, dir: Vector2i) -> void:
 	if cells.has(cell):
