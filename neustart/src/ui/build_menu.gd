@@ -77,7 +77,7 @@ func _ready() -> void:
 		_cat_box.add_child(cb)
 		_cat_buttons[c] = cb
 	mode.changed.connect(func(e: bool) -> void: _panel.visible = e)
-	tools.changed.connect(func(_t: String) -> void: _mark_current())
+	tools.changed.connect(_on_tool_changed)
 	_panel.visible = mode.is_edit
 	_set_category(ALL)
 	_panel.resized.connect(_place)
@@ -200,12 +200,19 @@ func _tile_button(tool: String, title: String, price: String, col: Color) -> Til
 	return b
 
 
+## Neues Werkzeug gewählt: markieren, und "Zuletzt" neu füllen (die Liste hat sich geändert).
+## Nicht aus _fill heraus neu füllen, sonst füllt sich die Liste endlos selbst neu.
+func _on_tool_changed(_t: String) -> void:
+	if _category == RECENT:
+		_fill.call_deferred()
+	else:
+		_mark_current()
+
+
 func _mark_current() -> void:
 	for t: String in _tiles:
 		if is_instance_valid(_tiles[t]):
 			(_tiles[t] as Button).set_pressed_no_signal(t == tools.current)
-	if _category == RECENT:
-		_fill.call_deferred()
 
 
 func _place() -> void:
