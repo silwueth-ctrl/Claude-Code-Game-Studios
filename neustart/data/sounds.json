@@ -1,0 +1,9 @@
+{
+	"_info": "Soundeffekte. build/demolish spielen bei jedem Bau bzw. Abriss, alarm bei Problemen. volume_db = Lautstärke. blocked_alarm_seconds = so lange muss eine Maschine ununterbrochen 'Ausgang voll' sein, bis Alarm kommt. alarm_cooldown_seconds = Mindestabstand zwischen zwei Alarmen. Die WAV-Dateien erzeugt tools/audio/sfx.py.",
+	"build": "res://assets/audio/bauen.wav",
+	"demolish": "res://assets/audio/abreissen.wav",
+	"alarm": "res://assets/audio/alarm.wav",
+	"volume_db": -6.0,
+	"blocked_alarm_seconds": 15,
+	"alarm_cooldown_seconds": 45
+}

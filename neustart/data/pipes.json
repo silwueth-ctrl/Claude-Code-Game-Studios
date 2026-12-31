@@ -1,0 +1,7 @@
+{
+	"_info": "Rohrleitungen (Platzhalterwerte). Rohrachse auf 0.7 m wie die Bandoberkante (Mass-Raster). pipe_cost = Preis pro Rohrzelle, upkeep_per_min = Unterhalt pro Rohrzelle, cap_per_cell = Einheiten pro Zelle, max_per_min = Durchsatz eines Rohrnetzes (Einheiten pro Minute, wie ein Band).",
+	"pipe_cost": 12,
+	"upkeep_per_min": 0.1,
+	"cap_per_cell": 4,
+	"max_per_min": 180
+}

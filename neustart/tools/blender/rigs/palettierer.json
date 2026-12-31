@@ -1,0 +1,2 @@
+{"groups": {"Schieber": {"names": ["tripo_part_6","tripo_part_7","tripo_part_8","tripo_part_12","tripo_part_15"]}},
+ "anim": {"action": "schieben", "frames": 61, "tracks": [{"obj":"Schieber","path":"location","axis":2,"keys":[[1,0],[25,0.16],[37,0.16],[61,0]]}]}}

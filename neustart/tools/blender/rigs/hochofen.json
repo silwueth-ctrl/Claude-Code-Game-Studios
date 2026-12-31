@@ -1,0 +1,3 @@
+{"groups": {"Trichter": {"names": ["tripo_part_3","tripo_part_4"]}},
+ "pivot": {"Trichter": [-0.14,-0.13,-0.33]},
+ "anim": {"action": "beschicken", "frames": 121, "tracks": [{"obj":"Trichter","path":"rotation_euler","axis":1,"keys":[[1,0],[20,30],[40,30],[60,0],[121,0]]}]}}

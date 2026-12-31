@@ -1,0 +1,12 @@
+{
+	"_info": "Staplerwege und Stapler (Konzept: Stapler-Kurse). Platzhalterwerte. track_cost = Preis pro Wegzelle, forklift_cost = Kaufpreis eines Staplers, upkeep = Unterhalt pro Stapler und Minute, speed = Zellen pro Sekunde, handle_seconds = Aufnehmen bzw. Absetzen einer Palette, replan_seconds = Wartezeit vor einer besetzten Zelle, bevor ein anderer Weg gesucht wird. model = 3D-Modell des Staplers (Tripo), model_front = Richtung der Gabel im Modell.",
+	"track_cost": 4,
+	"forklift_cost": 800,
+	"upkeep_per_min": 8,
+	"speed": 1.5,
+	"handle_seconds": 1.5,
+	"replan_seconds": 1.0,
+	"model": "res://assets/models/stapler.glb",
+	"model_front": "+z",
+	"model_scale": 1.0
+}

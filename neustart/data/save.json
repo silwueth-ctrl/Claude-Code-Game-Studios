@@ -1,0 +1,6 @@
+{
+	"_info": "Spielstand. file = Speicherort (user:// liegt unter Windows in %APPDATA%\\Godot\\app_userdata\\Wirtschaftsspiel). autosave_seconds = automatisch speichern alle so viele Sekunden.",
+	"file": "user://spielstand.json",
+	"backup_file": "user://spielstand_vorher.json",
+	"autosave_seconds": 30
+}

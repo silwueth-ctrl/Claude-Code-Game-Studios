@@ -1,0 +1,5 @@
+{
+	"_info": "Fabrik-Grundstücke werden frei aufgezogen. Grenzen in Rasterzellen pro Seite (1 Zelle = 2 x 2 m).",
+	"min_cells": 4,
+	"max_cells": 30
+}
